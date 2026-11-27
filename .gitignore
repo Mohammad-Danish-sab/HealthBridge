@@ -2,6 +2,11 @@ node_modules/
 dist/
 *.pyc
 __pycache__/
+# Environment files may contain local credentials or API keys.
 .env
-server/.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
 server/healthbridge.db
