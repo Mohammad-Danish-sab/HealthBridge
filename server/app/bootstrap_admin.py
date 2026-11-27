@@ -7,7 +7,12 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.api.deps import hash_password
-from app.core.admin_identity import normalize_admin_username, validate_admin_password
+from app.core.admin_identity import (
+    normalize_admin_username,
+    suggest_admin_username,
+    validate_admin_password,
+)
+import app.db.base
 from app.db.session import engine
 from app.models.user import User, UserRole
 
@@ -84,11 +89,17 @@ async def main() -> None:
         ).strip()
         or bootstrap_settings.ADMIN_BOOTSTRAP_EMAIL
     )
+    suggested_username = suggest_admin_username(email)
+    configured_username = bootstrap_settings.ADMIN_BOOTSTRAP_USERNAME
+    try:
+        default_username = normalize_admin_username(configured_username)
+    except ValueError:
+        default_username = suggested_username
     username = (
         input(
-            f"Administrator username [{bootstrap_settings.ADMIN_BOOTSTRAP_USERNAME}]: "
+            f"Admin username (not email; letters, numbers, . _ -) [{default_username}]: "
         ).strip()
-        or bootstrap_settings.ADMIN_BOOTSTRAP_USERNAME
+        or default_username
     )
     full_name = (
         input(

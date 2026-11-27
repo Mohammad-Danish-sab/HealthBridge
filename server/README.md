@@ -58,13 +58,14 @@ on port 8000. The PostgreSQL data volume is persistent; Redis is internal to
 the Compose network. Stop the stack with `docker compose down`; add `--volumes`
 only when explicitly resetting all local database data.
 
-To create the first administrator, set `ADMIN_BOOTSTRAP_EMAIL`,
-`ADMIN_BOOTSTRAP_USERNAME` (3-50 letters, numbers, periods, underscores, or
-hyphens; treated case-insensitively), and `ADMIN_BOOTSTRAP_FULL_NAME` in the
-root `.env` file. The bootstrap command reads these values from `server/.env`
-for local runs and prompts for missing values. It always prompts for a new
-password without displaying or saving it; choose a unique password of at least
-16 characters, different from the username. After starting the stack so
+To create the first administrator, set optional `ADMIN_BOOTSTRAP_EMAIL`,
+`ADMIN_BOOTSTRAP_USERNAME`, and `ADMIN_BOOTSTRAP_FULL_NAME` values in
+`server/.env`. The bootstrap command reads them for local runs and prompts for
+missing values. The username is not an email address: use 3-50 letters,
+numbers, periods, underscores, or hyphens; the command suggests one based on
+the email. It always prompts for a new password without displaying or saving
+it; choose a unique password of at least 16 characters, different from the
+username. After starting the stack so
 migrations are applied, run this one-time command from the repository root:
 
 ```powershell

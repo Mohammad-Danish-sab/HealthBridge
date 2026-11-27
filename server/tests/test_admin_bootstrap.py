@@ -2,6 +2,7 @@ import pytest
 from sqlalchemy import select
 
 from app.bootstrap_admin import BootstrapSettings, create_initial_admin
+from app.core.admin_identity import suggest_admin_username
 from app.models.user import User, UserRole
 
 
@@ -27,6 +28,18 @@ def test_bootstrap_settings_load_non_secret_values_from_env_file(tmp_path, monke
     assert configured.ADMIN_BOOTSTRAP_USERNAME == "health-admin"
     assert configured.ADMIN_BOOTSTRAP_FULL_NAME == "Health Administrator"
     assert not hasattr(configured, "ADMIN_BOOTSTRAP_PASSWORD")
+
+
+@pytest.mark.parametrize(
+    ("email", "expected"),
+    [
+        ("hbridge@admin.com", "hbridge"),
+        ("health.bridge+ops@example.test", "health.bridge-ops"),
+        ("ab@example.test", "healthbridge-admin"),
+    ],
+)
+def test_suggest_admin_username_from_email(email, expected):
+    assert suggest_admin_username(email) == expected
 
 
 @pytest.mark.asyncio

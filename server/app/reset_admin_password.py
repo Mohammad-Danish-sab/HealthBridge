@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.api.deps import hash_password
 from app.core.admin_identity import validate_admin_password
+import app.db.base
 from app.db.session import engine
 from app.models.user import User, UserRole
 
