@@ -22,11 +22,15 @@ api.interceptors.request.use(
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response && error.response.status === 401) {
+    const isLoginRequest = error.config?.url?.includes("/auth/login");
+    if (error.response?.status === 401 && !isLoginRequest) {
       localStorage.removeItem("hb_access_token");
       localStorage.removeItem("hb_user_role");
-      if (window.location.pathname !== "/login") {
-        window.location.href = "/login";
+      const loginPath = window.location.pathname.startsWith("/admin")
+        ? "/admin/login"
+        : "/login";
+      if (window.location.pathname !== loginPath) {
+        window.location.href = loginPath;
       }
     }
     return Promise.reject(error);
