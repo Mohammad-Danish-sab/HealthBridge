@@ -77,6 +77,14 @@ there. The shared `/login` page remains available to patients and doctors.
 Existing administrator accounts can continue signing in with their email at
 `/admin/login`, then set or change their username in **User management**.
 
+To rotate an existing administrator password locally, run this from the
+`server` directory. The new password is entered through a hidden prompt and is
+not written to `.env`:
+
+```powershell
+python -m app.reset_admin_password
+```
+
 Provide a strong `SECRET_KEY`, a PostgreSQL `DATABASE_URL`, and HTTPS
 `BACKEND_CORS_ORIGINS` through the deployment platform's secret/environment
 configuration. Apply database migrations before starting the API:
