@@ -1,6 +1,8 @@
 import asyncio
-import os
+from getpass import getpass
+from pathlib import Path
 
+from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -8,6 +10,22 @@ from app.api.deps import hash_password
 from app.core.admin_identity import normalize_admin_username, validate_admin_password
 from app.db.session import engine
 from app.models.user import User, UserRole
+
+
+SERVER_ROOT = Path(__file__).resolve().parents[1]
+
+
+class BootstrapSettings(BaseSettings):
+    ADMIN_BOOTSTRAP_EMAIL: str = ""
+    ADMIN_BOOTSTRAP_USERNAME: str = ""
+    ADMIN_BOOTSTRAP_FULL_NAME: str = ""
+
+    model_config = SettingsConfigDict(
+        env_file=SERVER_ROOT / ".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        case_sensitive=False,
+    )
 
 
 async def create_initial_admin(
@@ -59,34 +77,45 @@ async def create_initial_admin(
 
 
 async def main() -> None:
-    required = {
-        "ADMIN_BOOTSTRAP_EMAIL": os.getenv("ADMIN_BOOTSTRAP_EMAIL", ""),
-        "ADMIN_BOOTSTRAP_USERNAME": os.getenv("ADMIN_BOOTSTRAP_USERNAME", ""),
-        "ADMIN_BOOTSTRAP_PASSWORD": os.getenv("ADMIN_BOOTSTRAP_PASSWORD", ""),
-        "ADMIN_BOOTSTRAP_FULL_NAME": os.getenv("ADMIN_BOOTSTRAP_FULL_NAME", ""),
-    }
-    if not all(required.values()):
-        raise SystemExit(
-            "Set ADMIN_BOOTSTRAP_EMAIL, ADMIN_BOOTSTRAP_USERNAME, "
-            "ADMIN_BOOTSTRAP_PASSWORD, and ADMIN_BOOTSTRAP_FULL_NAME in the environment."
-        )
+    bootstrap_settings = BootstrapSettings()
+    email = (
+        input(
+            f"Administrator email [{bootstrap_settings.ADMIN_BOOTSTRAP_EMAIL}]: "
+        ).strip()
+        or bootstrap_settings.ADMIN_BOOTSTRAP_EMAIL
+    )
+    username = (
+        input(
+            f"Administrator username [{bootstrap_settings.ADMIN_BOOTSTRAP_USERNAME}]: "
+        ).strip()
+        or bootstrap_settings.ADMIN_BOOTSTRAP_USERNAME
+    )
+    full_name = (
+        input(
+            f"Administrator full name [{bootstrap_settings.ADMIN_BOOTSTRAP_FULL_NAME}]: "
+        ).strip()
+        or bootstrap_settings.ADMIN_BOOTSTRAP_FULL_NAME
+    )
+    password = getpass("New unique password (16+ characters): ")
+    if password != getpass("Confirm new password: "):
+        raise SystemExit("Passwords do not match.")
 
     try:
         session_factory = async_sessionmaker(engine, expire_on_commit=False)
         async with session_factory() as session:
             admin = await create_initial_admin(
                 session,
-                email=required["ADMIN_BOOTSTRAP_EMAIL"],
-                username=required["ADMIN_BOOTSTRAP_USERNAME"],
-                password=required["ADMIN_BOOTSTRAP_PASSWORD"],
-                full_name=required["ADMIN_BOOTSTRAP_FULL_NAME"],
+                email=email,
+                username=username,
+                password=password,
+                full_name=full_name,
             )
     except ValueError as exc:
         raise SystemExit(str(exc)) from exc
     finally:
         await engine.dispose()
 
-    print(f"Created initial administrator account: {admin.username}")
+    print(f"Created administrator account: {admin.username} ({admin.email})")
 
 
 if __name__ == "__main__":

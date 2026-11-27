@@ -1,8 +1,32 @@
 import pytest
 from sqlalchemy import select
 
-from app.bootstrap_admin import create_initial_admin
+from app.bootstrap_admin import BootstrapSettings, create_initial_admin
 from app.models.user import User, UserRole
+
+
+def test_bootstrap_settings_load_non_secret_values_from_env_file(tmp_path, monkeypatch):
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "ADMIN_BOOTSTRAP_EMAIL=admin@example.test\n"
+        "ADMIN_BOOTSTRAP_USERNAME=health-admin\n"
+        "ADMIN_BOOTSTRAP_FULL_NAME=Health Administrator\n"
+        "ADMIN_BOOTSTRAP_PASSWORD=must-not-be-loaded\n",
+        encoding="utf-8",
+    )
+    for key in (
+        "ADMIN_BOOTSTRAP_EMAIL",
+        "ADMIN_BOOTSTRAP_USERNAME",
+        "ADMIN_BOOTSTRAP_FULL_NAME",
+    ):
+        monkeypatch.delenv(key, raising=False)
+
+    configured = BootstrapSettings(_env_file=env_file)
+
+    assert configured.ADMIN_BOOTSTRAP_EMAIL == "admin@example.test"
+    assert configured.ADMIN_BOOTSTRAP_USERNAME == "health-admin"
+    assert configured.ADMIN_BOOTSTRAP_FULL_NAME == "Health Administrator"
+    assert not hasattr(configured, "ADMIN_BOOTSTRAP_PASSWORD")
 
 
 @pytest.mark.asyncio
