@@ -77,6 +77,7 @@ const AppFrame = () => {
               {/* Public Routes */}
               <Route path="/" element={<RootRedirect />} />
               <Route path="/login" element={<Login />} />
+              <Route path="/admin/login" element={<Login adminOnly />} />
               <Route path="/register" element={<Register />} />
               <Route
                 path="/unauthorized"

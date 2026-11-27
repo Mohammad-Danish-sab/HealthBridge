@@ -70,7 +70,8 @@ docker compose run --rm --entrypoint python api -m app.bootstrap_admin
 
 The command refuses to run if an administrator already exists. Remove the
 bootstrap password from `.env` after account creation. Then sign in through the
-normal `/login` page; administrators are redirected to `/admin/dashboard`.
+dedicated `/admin/login` page; only accounts with the `ADMIN` role can sign in
+there. The shared `/login` page remains available to patients and doctors.
 
 Provide a strong `SECRET_KEY`, a PostgreSQL `DATABASE_URL`, and HTTPS
 `BACKEND_CORS_ORIGINS` through the deployment platform's secret/environment
