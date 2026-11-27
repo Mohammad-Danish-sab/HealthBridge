@@ -6,6 +6,7 @@ import { adminService } from "../../services/adminService";
 const emptyForm = {
   full_name: "",
   email: "",
+  username: "",
   password: "",
   role: "PATIENT",
 };
@@ -16,6 +17,8 @@ const AdminUsers = () => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [workingId, setWorkingId] = useState(null);
+  const [savingUsernameId, setSavingUsernameId] = useState(null);
+  const [usernameDrafts, setUsernameDrafts] = useState({});
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [form, setForm] = useState(emptyForm);
@@ -62,7 +65,10 @@ const AdminUsers = () => {
     setError("");
     setSuccess("");
     try {
-      await adminService.createUser(form);
+      await adminService.createUser({
+        ...form,
+        username: form.role === "ADMIN" ? form.username : undefined,
+      });
       setForm(emptyForm);
       setSuccess("Account created successfully.");
       await fetchUsers();
@@ -73,6 +79,26 @@ const AdminUsers = () => {
       );
     } finally {
       setSaving(false);
+    }
+  };
+
+  const saveUsername = async (event, account) => {
+    event.preventDefault();
+    setSavingUsernameId(account.id);
+    setError("");
+    setSuccess("");
+    try {
+      const username = usernameDrafts[account.id] ?? account.username ?? "";
+      await adminService.updateAdminUsername(account.id, username);
+      setSuccess("Administrator username updated. The account can now sign in with it.");
+      await fetchUsers();
+    } catch (requestError) {
+      setError(
+        requestError.response?.data?.detail ||
+          "Unable to update the administrator username. Please retry.",
+      );
+    } finally {
+      setSavingUsernameId(null);
     }
   };
 
@@ -164,12 +190,27 @@ const AdminUsers = () => {
               autoComplete="email"
             />
           </label>
+          {form.role === "ADMIN" && (
+            <label className="text-xs font-bold text-slate-600">
+              Admin username
+              <input
+                required
+                minLength={3}
+                maxLength={50}
+                pattern="[A-Za-z0-9._-]+"
+                value={form.username}
+                onChange={(event) => setForm({ ...form, username: event.target.value })}
+                className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-normal text-slate-900"
+                autoComplete="username"
+              />
+            </label>
+          )}
           <label className="text-xs font-bold text-slate-600">
-            Temporary password
+            {form.role === "ADMIN" ? "Unique password (16+ characters)" : "Temporary password"}
             <input
               required
               type="password"
-              minLength={8}
+              minLength={form.role === "ADMIN" ? 16 : 8}
               maxLength={128}
               value={form.password}
               onChange={(event) => setForm({ ...form, password: event.target.value })}
@@ -198,7 +239,7 @@ const AdminUsers = () => {
           </div>
         </form>
         <p className="mt-3 text-xs text-amber-700">
-          Share temporary passwords securely. Never use a default password such as “ADMIN”.
+          Administrator usernames are unique and case-insensitive. Use a private password of at least 16 characters, different from the username.
         </p>
       </section>
 
@@ -231,6 +272,31 @@ const AdminUsers = () => {
                     <td className="px-5 py-4">
                       <p className="font-bold text-slate-900">{account.full_name}</p>
                       <p className="mt-0.5 text-xs text-slate-500">{account.email}</p>
+                      {account.role === "ADMIN" && (
+                        <form onSubmit={(event) => saveUsername(event, account)} className="mt-2 flex max-w-sm items-center gap-2">
+                          <input
+                            required
+                            minLength={3}
+                            maxLength={50}
+                            pattern="[A-Za-z0-9._-]+"
+                            aria-label={`Username for ${account.full_name}`}
+                            placeholder="Set admin username"
+                            value={usernameDrafts[account.id] ?? account.username ?? ""}
+                            onChange={(event) => setUsernameDrafts({
+                              ...usernameDrafts,
+                              [account.id]: event.target.value,
+                            })}
+                            className="min-w-0 flex-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-normal text-slate-800"
+                          />
+                          <button
+                            type="submit"
+                            disabled={savingUsernameId === account.id}
+                            className="rounded-lg bg-indigo-50 px-2.5 py-1.5 text-xs font-bold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50"
+                          >
+                            {savingUsernameId === account.id ? "Saving…" : "Save"}
+                          </button>
+                        </form>
+                      )}
                     </td>
                     <td className="px-5 py-4">
                       <span className="rounded-full bg-indigo-50 px-2.5 py-1 text-[11px] font-bold text-indigo-700">{account.role}</span>

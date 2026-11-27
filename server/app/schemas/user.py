@@ -17,6 +17,7 @@ class UserResponse(BaseModel):
 
     id: int
     email: str
+    username: str | None = None
     full_name: str
     role: UserRole
     is_active: bool

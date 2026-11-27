@@ -1,6 +1,8 @@
 import pytest
+from httpx import ASGITransport, AsyncClient
 
 from app.api.deps import create_access_token, hash_password
+from app.main import app
 from app.models.user import User, UserRole
 
 
@@ -155,3 +157,54 @@ async def test_non_admin_cannot_create_users_or_change_doctor_availability(
         },
     )
     assert created.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_admin_can_set_username_and_sign_in_with_it(client, db_session):
+    headers = await create_admin(db_session)
+    accounts = await client.get("/api/v1/admin/users", headers=headers)
+    admin = next(
+        account for account in accounts.json()
+        if account["email"] == "admin-management@test.com"
+    )
+
+    updated = await client.patch(
+        f"/api/v1/admin/users/{admin['id']}/username",
+        headers=headers,
+        json={"username": "ADMIN"},
+    )
+    assert updated.status_code == 200
+    assert updated.json()["username"] == "admin"
+
+    created = await client.post(
+        "/api/v1/admin/users",
+        headers=headers,
+        json={
+            "email": "second-admin@test.com",
+            "username": "Operations",
+            "password": "AnotherUniqueAdminPassphrase123!",
+            "full_name": "Operations Admin",
+            "role": "ADMIN",
+        },
+    )
+    assert created.status_code == 201, created.text
+    assert created.json()["username"] == "operations"
+
+    transport = ASGITransport(app=app, client=("198.51.100.91", 12345))
+    async with AsyncClient(transport=transport, base_url="http://test") as auth_client:
+        login_response = await auth_client.post(
+            "/api/v1/auth/login",
+            json={"username": "ADMIN", "password": "SecureAdminPassword123!"},
+        )
+        assert login_response.status_code == 200
+        assert login_response.json()["user"]["role"] == "ADMIN"
+
+        second_login = await auth_client.post(
+            "/api/v1/auth/login",
+            json={
+                "username": "operations",
+                "password": "AnotherUniqueAdminPassphrase123!",
+            },
+        )
+        assert second_login.status_code == 200
+        assert second_login.json()["user"]["id"] == created.json()["id"]

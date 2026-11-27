@@ -59,10 +59,12 @@ the Compose network. Stop the stack with `docker compose down`; add `--volumes`
 only when explicitly resetting all local database data.
 
 To create the first administrator, set `ADMIN_BOOTSTRAP_EMAIL`,
+`ADMIN_BOOTSTRAP_USERNAME` (3-50 letters, numbers, periods, underscores, or
+hyphens; treated case-insensitively),
 `ADMIN_BOOTSTRAP_PASSWORD` (a unique passphrase of at least 16 characters),
 and `ADMIN_BOOTSTRAP_FULL_NAME` in the root `.env` file. Never use `ADMIN` as
-the password. After starting the stack so migrations are applied, run this
-one-time command from the repository root:
+the password or use the username as the password. After starting the stack so
+migrations are applied, run this one-time command from the repository root:
 
 ```powershell
 docker compose run --rm --entrypoint python api -m app.bootstrap_admin
@@ -72,6 +74,8 @@ The command refuses to run if an administrator already exists. Remove the
 bootstrap password from `.env` after account creation. Then sign in through the
 dedicated `/admin/login` page; only accounts with the `ADMIN` role can sign in
 there. The shared `/login` page remains available to patients and doctors.
+Existing administrator accounts can continue signing in with their email at
+`/admin/login`, then set or change their username in **User management**.
 
 Provide a strong `SECRET_KEY`, a PostgreSQL `DATABASE_URL`, and HTTPS
 `BACKEND_CORS_ORIGINS` through the deployment platform's secret/environment
