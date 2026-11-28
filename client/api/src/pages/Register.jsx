@@ -24,7 +24,7 @@ export default function Register() {
     setSubmitting(true);
     try {
       await register(form);
-      navigate("/login");
+      navigate("/login?registered=1");
     } catch (err) {
       const detail = err.response?.data?.detail;
       setError(typeof detail === "string" ? detail : "Unable to create account. Please try again.");

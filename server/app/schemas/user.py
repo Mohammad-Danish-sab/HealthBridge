@@ -21,4 +21,5 @@ class UserResponse(BaseModel):
     full_name: str
     role: UserRole
     is_active: bool
+    email_verified: bool = True
     created_at: datetime

@@ -2,7 +2,7 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
 
-from pydantic import model_validator
+from pydantic import SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL, make_url
 
@@ -32,6 +32,13 @@ class Settings(BaseSettings):
     AI_PROVIDER_API_KEY: str | None = None
     AI_MODEL_NAME: str = "gpt-4o-mini"
     AI_MAX_TOKENS: int = 500
+    SMTP_HOST: str | None = None
+    SMTP_PORT: int = 587
+    SMTP_USERNAME: str | None = None
+    SMTP_PASSWORD: SecretStr | None = None
+    SMTP_FROM_EMAIL: str | None = None
+    SMTP_USE_TLS: bool = True
+    FRONTEND_BASE_URL: str = "http://localhost:5173"
 
     model_config = SettingsConfigDict(
         env_file=SERVER_ROOT / ".env",
@@ -72,6 +79,20 @@ class Settings(BaseSettings):
         ):
             raise ValueError(
                 "Production CORS origins must be explicit HTTPS origins."
+            )
+        if not self.SMTP_HOST or not self.SMTP_FROM_EMAIL or not self.SMTP_USE_TLS:
+            raise ValueError(
+                "Production deployments must configure SMTP_HOST, SMTP_FROM_EMAIL, "
+                "and SMTP_USE_TLS=true."
+            )
+        smtp_password = (
+            self.SMTP_PASSWORD.get_secret_value()
+            if self.SMTP_PASSWORD is not None
+            else ""
+        )
+        if bool(self.SMTP_USERNAME) != bool(smtp_password):
+            raise ValueError(
+                "SMTP_USERNAME and SMTP_PASSWORD must either both be configured or both be empty."
             )
         return self
 

@@ -14,6 +14,8 @@ import "./App.css";
 // Auth & Shared Pages
 import Login from "./pages/Login";
 import Register from "./pages/Register";
+import AccountEmailRequest from "./pages/AccountEmailRequest";
+import AccountAction from "./pages/AccountAction";
 import Notifications from "./pages/Notifications";
 
 // Patient Pages
@@ -79,6 +81,16 @@ const AppFrame = () => {
               <Route path="/login" element={<Login />} />
               <Route path="/admin/login" element={<Login adminOnly />} />
               <Route path="/register" element={<Register />} />
+              <Route
+                path="/forgot-password"
+                element={<AccountEmailRequest />}
+              />
+              <Route
+                path="/resend-verification"
+                element={<AccountEmailRequest verification />}
+              />
+              <Route path="/verify-email" element={<AccountAction />} />
+              <Route path="/reset-password" element={<AccountAction />} />
               <Route
                 path="/unauthorized"
                 element={

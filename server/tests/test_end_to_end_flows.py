@@ -1,4 +1,5 @@
 import pytest
+from urllib.parse import parse_qs, urlparse
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select
 from sqlalchemy.exc import OperationalError
@@ -7,6 +8,12 @@ from app.api.deps import hash_password
 from app.db.session import get_db
 from app.models.user import User, UserRole
 from app.main import app
+
+
+def _token_from_email(messages, recipient, path):
+    body = next(body for address, _, body in messages if address == recipient)
+    link = next(line for line in body.splitlines() if f"/{path}?" in line)
+    return parse_qs(urlparse(link).query)["token"][0]
 
 
 @pytest.mark.asyncio
@@ -93,7 +100,17 @@ async def test_public_registration_cannot_create_admin(client, db_session):
 
 
 @pytest.mark.asyncio
-async def test_core_healthcare_workflow(client, db_session):
+async def test_core_healthcare_workflow(client, db_session, monkeypatch):
+    import app.api.v1.auth as auth_api
+
+    sent_messages = []
+    monkeypatch.setattr(auth_api, "smtp_is_configured", lambda: True)
+
+    async def capture_email(recipient, subject, body):
+        sent_messages.append((recipient, subject, body))
+
+    monkeypatch.setattr(auth_api, "send_email", capture_email)
+
     # 1. Register Patient, Doctor, and Admin
     patient_res = await client.post("/api/v1/auth/register", json={
         "email": "patient@test.com",
@@ -112,6 +129,11 @@ async def test_core_healthcare_workflow(client, db_session):
     })
     assert doctor_res.status_code == 201
     doctor_user_id = doctor_res.json()["id"]
+
+    for email in ("patient@test.com", "doctor@test.com"):
+        token = _token_from_email(sent_messages, email, "verify-email")
+        verified = await client.post("/api/v1/auth/verify-email", json={"token": token})
+        assert verified.status_code == 200
 
     db_session.add(User(
         email="admin@test.com",
@@ -239,6 +261,17 @@ async def test_core_healthcare_workflow(client, db_session):
         "role": "PATIENT",
     })
     assert unrelated_res.status_code == 201
+    unrelated_email_token = _token_from_email(
+        sent_messages,
+        "unrelated@test.com",
+        "verify-email",
+    )
+    assert (
+        await client.post(
+            "/api/v1/auth/verify-email",
+            json={"token": unrelated_email_token},
+        )
+    ).status_code == 200
     unrelated_token = (
         await client.post(
             "/api/v1/auth/login",
@@ -297,6 +330,17 @@ async def test_core_healthcare_workflow(client, db_session):
         "role": "DOCTOR",
     })
     assert other_doctor_res.status_code == 201
+    other_doctor_email_token = _token_from_email(
+        sent_messages,
+        "other-doctor@test.com",
+        "verify-email",
+    )
+    assert (
+        await client.post(
+            "/api/v1/auth/verify-email",
+            json={"token": other_doctor_email_token},
+        )
+    ).status_code == 200
     other_doctor_token = (
         await client.post(
             "/api/v1/auth/login",

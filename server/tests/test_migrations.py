@@ -58,6 +58,14 @@ def test_direct_chat_migration_supports_sqlite_upgrade_and_downgrade(tmp_path):
             for row in connection.execute("PRAGMA index_list(users)")
         }
         assert username_indexes["ix_users_username"][2] == 1
+        assert user_columns["email_verified"][3] == 1
+        token_tables = {
+            row[0]
+            for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            )
+        }
+        assert "account_action_tokens" in token_tables
 
         foreign_keys = {
             row[2]: row[3]
@@ -68,3 +76,36 @@ def test_direct_chat_migration_supports_sqlite_upgrade_and_downgrade(tmp_path):
 
     _run_alembic(database_url, "downgrade", "-1")
     _run_alembic(database_url, "upgrade", "head")
+
+
+def test_account_recovery_migration_preserves_existing_accounts_as_verified(tmp_path):
+    database_path = tmp_path / "account-recovery-migration.db"
+    database_url = URL.create(
+        "sqlite+aiosqlite",
+        database=str(database_path),
+    ).render_as_string(hide_password=False)
+    _run_alembic(database_url, "upgrade", "b7e5d4c2190a")
+
+    with sqlite3.connect(database_path) as connection:
+        connection.execute(
+            "INSERT INTO users "
+            "(email, hashed_password, full_name, role, is_active, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (
+                "existing@example.test",
+                "already-hashed",
+                "Existing User",
+                "PATIENT",
+                1,
+                "2026-01-01 00:00:00",
+            ),
+        )
+        connection.commit()
+
+    _run_alembic(database_url, "upgrade", "head")
+
+    with sqlite3.connect(database_path) as connection:
+        assert connection.execute(
+            "SELECT email_verified FROM users WHERE email = ?",
+            ("existing@example.test",),
+        ).fetchone() == (1,)

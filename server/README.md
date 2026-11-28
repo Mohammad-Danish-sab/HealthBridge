@@ -38,6 +38,20 @@ instances. Login is limited to five attempts per client IP per minute.
 `["https://app.example.com"]`. Interactive API documentation and the OpenAPI
 schema are disabled in production.
 
+Configure outbound email with `SMTP_HOST`, `SMTP_PORT` (587 by default),
+`SMTP_FROM_EMAIL`, and `FRONTEND_BASE_URL`. Set `SMTP_USERNAME` and
+`SMTP_PASSWORD` together when the mail server requires authentication.
+`SMTP_USE_TLS=true` uses STARTTLS. Keep SMTP credentials in the deployment
+secret store or ignored `server/.env`, never in Git. Production startup requires
+SMTP host/from-address configuration. New public accounts must verify their
+email before signing in. Verification links expire after 24 hours; password
+reset links expire after 30 minutes and can only be used once.
+
+For local development, add the SMTP settings to `server/.env`. Without a
+configured mail server, account registration and email-action requests return
+an explicit service-unavailable error rather than logging or exposing
+verification tokens.
+
 ## Container deployment
 
 Build the API image from the `server` directory:

@@ -115,10 +115,25 @@ def test_production_settings_accept_explicit_secure_configuration():
         DATABASE_URL="postgresql://user:password@db.example.com/healthbridge",
         RATE_LIMIT_STORAGE_URI="rediss://cache.example.com:6379/0",
         BACKEND_CORS_ORIGINS=["https://healthbridge.example.com"],
+        SMTP_HOST="smtp.example.com",
+        SMTP_FROM_EMAIL="no-reply@healthbridge.example.com",
+        SMTP_USE_TLS=True,
         _env_file=None,
     )
 
     assert settings.ENVIRONMENT == "production"
+
+
+def test_production_settings_require_smtp():
+    with pytest.raises(ValueError, match="SMTP_HOST"):
+        Settings(
+            ENVIRONMENT="production",
+            SECRET_KEY="x" * 48,
+            DATABASE_URL="postgresql://user:pass@db.example.com/healthbridge",
+            RATE_LIMIT_STORAGE_URI="rediss://cache.example.com:6379/0",
+            BACKEND_CORS_ORIGINS=["https://healthbridge.example.com"],
+            _env_file=None,
+        )
 
 
 def test_production_settings_reject_non_https_cors_origins():
