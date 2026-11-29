@@ -7,6 +7,7 @@ from sqlalchemy.orm import selectinload
 from app.db.session import get_db
 from app.models.user import User, UserRole
 from app.models.pharmacy import Medicine, Order, OrderItem, OrderStatus
+from app.models.medical_record import Prescription
 from app.schemas.pharmacy import (
     MedicineCreate,
     MedicineResponse,
@@ -59,6 +60,24 @@ async def place_order(
     if not order_in.items:
         raise HTTPException(status_code=400, detail="Order items list cannot be empty.")
 
+    prescription = None
+    prescription_medicine_names = set()
+    if order_in.prescription_id is not None:
+        prescription = await db.scalar(
+            select(Prescription)
+            .options(selectinload(Prescription.items))
+            .where(
+                Prescription.id == order_in.prescription_id,
+                Prescription.patient_id == current_user.id,
+            )
+        )
+        if prescription is None:
+            raise HTTPException(status_code=404, detail="Prescription not found.")
+        prescription_medicine_names = {
+            item.medicine_name.strip().casefold()
+            for item in prescription.items
+        }
+
     total_amount = 0.0
     order_items_to_create = []
 
@@ -68,6 +87,7 @@ async def place_order(
                 Medicine.id,
                 Medicine.name,
                 Medicine.unit_price,
+                Medicine.requires_prescription,
             ).where(
                 Medicine.id == item.medicine_id,
                 Medicine.is_active.is_(True),
@@ -77,6 +97,20 @@ async def place_order(
         if medicine is None:
             await db.rollback()
             raise HTTPException(status_code=404, detail=f"Medicine ID {item.medicine_id} not available.")
+
+        if medicine.requires_prescription:
+            if prescription is None:
+                await db.rollback()
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"A valid prescription is required for {medicine.name}.",
+                )
+            if medicine.name.strip().casefold() not in prescription_medicine_names:
+                await db.rollback()
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"The selected prescription does not include {medicine.name}.",
+                )
 
         reservation = await db.execute(
             update(Medicine)

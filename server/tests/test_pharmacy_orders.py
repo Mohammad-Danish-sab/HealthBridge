@@ -1,14 +1,19 @@
+from datetime import date, time
+
 import pytest
 from sqlalchemy import func, select
 
 from app.api.deps import create_access_token
+from app.models.appointment import Appointment, AppointmentStatus
+from app.models.doctor import DoctorProfile
+from app.models.medical_record import Prescription, PrescriptionItem
 from app.models.pharmacy import Medicine, Order
 from app.models.user import User, UserRole
 
 
-async def _create_patient(db_session):
+async def _create_patient(db_session, email="pharmacy-patient@example.test"):
     patient = User(
-        email="pharmacy-patient@example.test",
+        email=email,
         hashed_password="not-used",
         full_name="Pharmacy Patient",
         role=UserRole.PATIENT,
@@ -18,6 +23,54 @@ async def _create_patient(db_session):
     return patient, {
         "Authorization": f"Bearer {create_access_token(patient.id)}"
     }
+
+
+async def _create_prescription(db_session, patient_id, suffix, medicine_name):
+    doctor_user = User(
+        email=f"prescription-doctor-{suffix}@example.test",
+        hashed_password="not-used",
+        full_name="Prescribing Doctor",
+        role=UserRole.DOCTOR,
+    )
+    db_session.add(doctor_user)
+    await db_session.flush()
+    doctor = DoctorProfile(
+        user_id=doctor_user.id,
+        specialization="General Medicine",
+        license_number=f"LICENSE-{suffix}",
+        qualifications="MD",
+    )
+    db_session.add(doctor)
+    await db_session.flush()
+    appointment = Appointment(
+        patient_id=patient_id,
+        doctor_id=doctor.id,
+        appointment_date=date.today(),
+        start_time=time(10),
+        end_time=time(10, 30),
+        status=AppointmentStatus.COMPLETED,
+    )
+    db_session.add(appointment)
+    await db_session.flush()
+    prescription = Prescription(
+        appointment_id=appointment.id,
+        patient_id=patient_id,
+        doctor_id=doctor.id,
+        diagnosis="Test diagnosis",
+    )
+    db_session.add(prescription)
+    await db_session.flush()
+    db_session.add(
+        PrescriptionItem(
+            prescription_id=prescription.id,
+            medicine_name=medicine_name,
+            dosage="1 tablet",
+            frequency="Daily",
+            duration="7 days",
+        )
+    )
+    await db_session.commit()
+    return prescription.id
 
 
 @pytest.mark.asyncio
@@ -94,3 +147,124 @@ async def test_insufficient_stock_rolls_back_all_order_reservations(client, db_s
         select(Medicine.stock_quantity).where(Medicine.id == second_medicine_id)
     ) == 1
     assert await db_session.scalar(select(func.count(Order.id))) == 0
+
+
+@pytest.mark.asyncio
+async def test_prescription_medicine_requires_a_matching_patient_prescription(
+    client, db_session
+):
+    patient, headers = await _create_patient(db_session)
+    prescription_id = await _create_prescription(
+        db_session, patient.id, "mismatch", "Different Medicine"
+    )
+    medicine = Medicine(
+        name="Prescription Medicine",
+        manufacturer="HealthBridge",
+        unit_price=8.0,
+        stock_quantity=4,
+        requires_prescription=True,
+        is_active=True,
+    )
+    db_session.add(medicine)
+    await db_session.commit()
+    medicine_id = medicine.id
+
+    without_prescription = await client.post(
+        "/api/v1/pharmacy/orders",
+        headers=headers,
+        json={
+            "shipping_address": "10 Example Street",
+            "items": [{"medicine_id": medicine_id, "quantity": 1}],
+        },
+    )
+    mismatched_prescription = await client.post(
+        "/api/v1/pharmacy/orders",
+        headers=headers,
+        json={
+            "prescription_id": prescription_id,
+            "shipping_address": "10 Example Street",
+            "items": [{"medicine_id": medicine_id, "quantity": 1}],
+        },
+    )
+
+    assert without_prescription.status_code == 400
+    assert mismatched_prescription.status_code == 400
+    assert await db_session.scalar(
+        select(Medicine.stock_quantity).where(Medicine.id == medicine_id)
+    ) == 4
+    assert await db_session.scalar(select(func.count(Order.id))) == 0
+
+
+@pytest.mark.asyncio
+async def test_order_rejects_another_patients_prescription(client, db_session):
+    _, headers = await _create_patient(db_session)
+    other_patient, _ = await _create_patient(
+        db_session, email="other-patient@example.test"
+    )
+    prescription_id = await _create_prescription(
+        db_session, other_patient.id, "foreign", "Prescription Medicine"
+    )
+    medicine = Medicine(
+        name="Prescription Medicine",
+        manufacturer="HealthBridge",
+        unit_price=8.0,
+        stock_quantity=4,
+        requires_prescription=True,
+        is_active=True,
+    )
+    db_session.add(medicine)
+    await db_session.commit()
+    medicine_id = medicine.id
+
+    response = await client.post(
+        "/api/v1/pharmacy/orders",
+        headers=headers,
+        json={
+            "prescription_id": prescription_id,
+            "shipping_address": "10 Example Street",
+            "items": [{"medicine_id": medicine_id, "quantity": 1}],
+        },
+    )
+
+    assert response.status_code == 404
+    assert await db_session.scalar(
+        select(Medicine.stock_quantity).where(Medicine.id == medicine_id)
+    ) == 4
+    assert await db_session.scalar(select(func.count(Order.id))) == 0
+
+
+@pytest.mark.asyncio
+async def test_patient_can_order_medicine_named_on_their_prescription(
+    client, db_session
+):
+    patient, headers = await _create_patient(db_session)
+    prescription_id = await _create_prescription(
+        db_session, patient.id, "matching", "  Example Medicine "
+    )
+    medicine = Medicine(
+        name="Example Medicine",
+        manufacturer="HealthBridge",
+        unit_price=4.5,
+        stock_quantity=5,
+        requires_prescription=True,
+        is_active=True,
+    )
+    db_session.add(medicine)
+    await db_session.commit()
+    medicine_id = medicine.id
+
+    response = await client.post(
+        "/api/v1/pharmacy/orders",
+        headers=headers,
+        json={
+            "prescription_id": prescription_id,
+            "shipping_address": "10 Example Street",
+            "items": [{"medicine_id": medicine_id, "quantity": 2}],
+        },
+    )
+
+    assert response.status_code == 201
+    assert response.json()["prescription_id"] == prescription_id
+    assert await db_session.scalar(
+        select(Medicine.stock_quantity).where(Medicine.id == medicine_id)
+    ) == 3
