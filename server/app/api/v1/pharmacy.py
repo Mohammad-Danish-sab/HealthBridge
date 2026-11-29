@@ -1,7 +1,7 @@
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.future import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import selectinload
 
 from app.db.session import get_db
@@ -63,25 +63,60 @@ async def place_order(
     order_items_to_create = []
 
     for item in order_in.items:
-        med_res = await db.execute(select(Medicine).where(Medicine.id == item.medicine_id))
-        med = med_res.scalars().first()
-        if not med or not med.is_active:
+        med_res = await db.execute(
+            select(
+                Medicine.id,
+                Medicine.name,
+                Medicine.unit_price,
+            ).where(
+                Medicine.id == item.medicine_id,
+                Medicine.is_active.is_(True),
+            )
+        )
+        medicine = med_res.one_or_none()
+        if medicine is None:
+            await db.rollback()
             raise HTTPException(status_code=404, detail=f"Medicine ID {item.medicine_id} not available.")
-        if med.stock_quantity < item.quantity:
+
+        reservation = await db.execute(
+            update(Medicine)
+            .where(
+                Medicine.id == item.medicine_id,
+                Medicine.is_active.is_(True),
+                Medicine.stock_quantity >= item.quantity,
+            )
+            .values(stock_quantity=Medicine.stock_quantity - item.quantity)
+        )
+        if reservation.rowcount != 1:
+            current_medicine = await db.execute(
+                select(
+                    Medicine.name,
+                    Medicine.stock_quantity,
+                    Medicine.is_active,
+                ).where(Medicine.id == item.medicine_id)
+            )
+            current_medicine = current_medicine.one_or_none()
+            await db.rollback()
+            if current_medicine is None or not current_medicine.is_active:
+                raise HTTPException(
+                    status_code=404,
+                    detail=f"Medicine ID {item.medicine_id} not available.",
+                )
             raise HTTPException(
                 status_code=400,
-                detail=f"Insufficient stock for {med.name}. Available: {med.stock_quantity}"
+                detail=(
+                    f"Insufficient stock for {current_medicine.name}. "
+                    f"Available: {current_medicine.stock_quantity}"
+                ),
             )
 
-        # Deduct stock
-        med.stock_quantity -= item.quantity
-        line_total = med.unit_price * item.quantity
+        line_total = medicine.unit_price * item.quantity
         total_amount += line_total
 
         order_items_to_create.append({
-            "medicine_id": med.id,
+            "medicine_id": medicine.id,
             "quantity": item.quantity,
-            "unit_price": med.unit_price
+            "unit_price": medicine.unit_price
         })
 
     order = Order(
