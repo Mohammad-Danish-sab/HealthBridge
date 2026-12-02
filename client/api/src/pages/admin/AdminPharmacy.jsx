@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { BrowserMultiFormatReader } from "@zxing/browser";
+import { BarcodeFormat, DecodeHintType } from "@zxing/library";
 import {
   Camera,
   Check,
@@ -120,17 +121,45 @@ const AdminPharmacy = () => {
 
     let active = true;
     let controls;
-    const reader = new BrowserMultiFormatReader();
+    const hints = new Map([
+      [DecodeHintType.TRY_HARDER, true],
+      [
+        DecodeHintType.POSSIBLE_FORMATS,
+        [
+          BarcodeFormat.DATA_MATRIX,
+          BarcodeFormat.EAN_13,
+          BarcodeFormat.EAN_8,
+          BarcodeFormat.UPC_A,
+          BarcodeFormat.UPC_E,
+          BarcodeFormat.CODE_128,
+          BarcodeFormat.CODE_39,
+          BarcodeFormat.CODE_93,
+          BarcodeFormat.ITF,
+          BarcodeFormat.QR_CODE,
+        ],
+      ],
+    ]);
+    const reader = new BrowserMultiFormatReader(hints);
 
     reader
-      .decodeFromVideoDevice(undefined, videoRef.current, (result) => {
-        if (!result || !active) return;
-        const barcode = result.getText();
-        setForm((current) => ({ ...current, barcode }));
-        setScannerOpen(false);
-        setScannerError("");
-        void lookupBarcode(barcode);
-      })
+      .decodeFromConstraints(
+        {
+          video: {
+            facingMode: { ideal: "environment" },
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+          },
+        },
+        videoRef.current,
+        (result) => {
+          if (!result || !active) return;
+          const barcode = result.getText();
+          setForm((current) => ({ ...current, barcode }));
+          setScannerOpen(false);
+          setScannerError("");
+          void lookupBarcode(barcode);
+        },
+      )
       .then((scannerControls) => {
         if (active) {
           controls = scannerControls;
