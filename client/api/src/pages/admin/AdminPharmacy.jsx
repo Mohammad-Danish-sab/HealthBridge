@@ -1,15 +1,17 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { BrowserMultiFormatReader } from "@zxing/browser";
+import { BrowserCodeReader, BrowserMultiFormatReader } from "@zxing/browser";
 import { BarcodeFormat, DecodeHintType } from "@zxing/library";
 import {
   Camera,
   Check,
   ChevronDown,
   ChevronUp,
+  Flashlight,
   PackagePlus,
   Plus,
   Search,
   ShoppingBag,
+  Upload,
   X,
 } from "lucide-react";
 import { pharmacyService } from "../../services/pharmacyService";
@@ -49,6 +51,28 @@ const dayAfter = (value) => {
   return date.toISOString().slice(0, 10);
 };
 
+const createBarcodeReader = () =>
+  new BrowserMultiFormatReader(
+    new Map([
+      [DecodeHintType.TRY_HARDER, true],
+      [
+        DecodeHintType.POSSIBLE_FORMATS,
+        [
+          BarcodeFormat.DATA_MATRIX,
+          BarcodeFormat.EAN_13,
+          BarcodeFormat.EAN_8,
+          BarcodeFormat.UPC_A,
+          BarcodeFormat.UPC_E,
+          BarcodeFormat.CODE_128,
+          BarcodeFormat.CODE_39,
+          BarcodeFormat.CODE_93,
+          BarcodeFormat.ITF,
+          BarcodeFormat.QR_CODE,
+        ],
+      ],
+    ]),
+  );
+
 const AdminPharmacy = () => {
   const [medicines, setMedicines] = useState([]);
   const [form, setForm] = useState(emptyMedicineForm);
@@ -59,6 +83,11 @@ const AdminPharmacy = () => {
   const [savingMedicine, setSavingMedicine] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
   const [scannerError, setScannerError] = useState("");
+  const [cameraDevices, setCameraDevices] = useState([]);
+  const [selectedCameraId, setSelectedCameraId] = useState("");
+  const [torchSupported, setTorchSupported] = useState(false);
+  const [torchOn, setTorchOn] = useState(false);
+  const [imageScanning, setImageScanning] = useState(false);
   const [matchedBarcodeMedicine, setMatchedBarcodeMedicine] = useState(null);
   const [selectedMedicineId, setSelectedMedicineId] = useState(null);
   const [batches, setBatches] = useState([]);
@@ -67,6 +96,8 @@ const AdminPharmacy = () => {
   const [savingBatch, setSavingBatch] = useState(false);
   const [editingBatch, setEditingBatch] = useState(null);
   const videoRef = useRef(null);
+  const scannerControlsRef = useRef(null);
+  const barcodeImageInputRef = useRef(null);
 
   const fetchMedicines = async (query = "") => {
     setLoading(true);
@@ -116,55 +147,55 @@ const AdminPharmacy = () => {
     }
   }, []);
 
+  const acceptScannedBarcode = useCallback((barcode) => {
+    setForm((current) => ({ ...current, barcode }));
+    setScannerOpen(false);
+    setScannerError("");
+    void lookupBarcode(barcode);
+  }, [lookupBarcode]);
+
   useEffect(() => {
     if (!scannerOpen) return undefined;
 
     let active = true;
     let controls;
-    const hints = new Map([
-      [DecodeHintType.TRY_HARDER, true],
-      [
-        DecodeHintType.POSSIBLE_FORMATS,
-        [
-          BarcodeFormat.DATA_MATRIX,
-          BarcodeFormat.EAN_13,
-          BarcodeFormat.EAN_8,
-          BarcodeFormat.UPC_A,
-          BarcodeFormat.UPC_E,
-          BarcodeFormat.CODE_128,
-          BarcodeFormat.CODE_39,
-          BarcodeFormat.CODE_93,
-          BarcodeFormat.ITF,
-          BarcodeFormat.QR_CODE,
-        ],
-      ],
-    ]);
-    const reader = new BrowserMultiFormatReader(hints);
+    const reader = createBarcodeReader();
+    const video = {
+      ...(selectedCameraId
+        ? { deviceId: { exact: selectedCameraId } }
+        : { facingMode: { ideal: "environment" } }),
+      width: { ideal: 1280 },
+      height: { ideal: 720 },
+    };
 
     reader
       .decodeFromConstraints(
-        {
-          video: {
-            facingMode: { ideal: "environment" },
-            width: { ideal: 1280 },
-            height: { ideal: 720 },
-          },
-        },
+        { video },
         videoRef.current,
         (result) => {
           if (!result || !active) return;
-          const barcode = result.getText();
-          setForm((current) => ({ ...current, barcode }));
-          setScannerOpen(false);
-          setScannerError("");
-          void lookupBarcode(barcode);
+          acceptScannedBarcode(result.getText());
         },
       )
-      .then((scannerControls) => {
-        if (active) {
-          controls = scannerControls;
-        } else {
+      .then(async (scannerControls) => {
+        if (!active) {
           scannerControls.stop();
+          return;
+        }
+
+        controls = scannerControls;
+        scannerControlsRef.current = scannerControls;
+        setTorchSupported(Boolean(scannerControls.switchTorch));
+
+        try {
+          const devices = await BrowserCodeReader.listVideoInputDevices();
+          if (active) setCameraDevices(devices);
+        } catch {
+          if (active) {
+            setScannerError(
+              "The camera is working, but the available camera list could not be loaded.",
+            );
+          }
         }
       })
       .catch(() => {
@@ -177,9 +208,58 @@ const AdminPharmacy = () => {
 
     return () => {
       active = false;
+      scannerControlsRef.current = null;
       controls?.stop();
     };
-  }, [scannerOpen, lookupBarcode]);
+  }, [scannerOpen, selectedCameraId, acceptScannedBarcode]);
+
+  const handleBarcodeImage = async (event) => {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = "";
+    if (!file) return;
+
+    if (!file.type.startsWith("image/")) {
+      setScannerError("Choose an image file containing a clear barcode.");
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      setScannerError("Choose an image smaller than 10 MB.");
+      return;
+    }
+
+    const imageUrl = URL.createObjectURL(file);
+    setImageScanning(true);
+    setScannerError("");
+    try {
+      const result = await createBarcodeReader().decodeFromImageUrl(imageUrl);
+      acceptScannedBarcode(result.getText());
+    } catch {
+      setScannerError(
+        "No readable barcode was found in that image. Try a sharper, well-lit close-up or scan with the webcam.",
+      );
+    } finally {
+      URL.revokeObjectURL(imageUrl);
+      setImageScanning(false);
+    }
+  };
+
+  const toggleTorch = async () => {
+    const switchTorch = scannerControlsRef.current?.switchTorch;
+    if (!switchTorch) {
+      setScannerError("The selected camera does not support a flashlight.");
+      return;
+    }
+
+    try {
+      await switchTorch(!torchOn);
+      setTorchOn((current) => !current);
+      setScannerError("");
+    } catch {
+      setScannerError(
+        "The camera could not change its flashlight. Try using room lighting.",
+      );
+    }
+  };
 
   const handleMedicineSubmit = async (event) => {
     event.preventDefault();
@@ -343,6 +423,8 @@ const AdminPharmacy = () => {
                 type="button"
                 onClick={() => {
                   setScannerError("");
+                  setTorchOn(false);
+                  setTorchSupported(false);
                   setScannerOpen(true);
                 }}
                 className="inline-flex shrink-0 items-center gap-2 rounded-xl border border-purple-200 px-3 py-2 text-sm font-bold text-purple-700 hover:bg-purple-50"
@@ -905,6 +987,28 @@ const AdminPharmacy = () => {
                 <X className="h-5 w-5" />
               </button>
             </div>
+            {cameraDevices.length > 1 && (
+              <label className="mt-4 block text-sm font-semibold text-gray-700">
+                Camera
+                <select
+                  value={selectedCameraId}
+                  onChange={(event) => {
+                    setSelectedCameraId(event.target.value);
+                    setTorchSupported(false);
+                    setTorchOn(false);
+                    setScannerError("");
+                  }}
+                  className="mt-1 w-full rounded-xl border border-gray-300 bg-white px-3 py-2.5"
+                >
+                  <option value="">Default camera</option>
+                  {cameraDevices.map((device, index) => (
+                    <option key={device.deviceId} value={device.deviceId}>
+                      {device.label || `Camera ${index + 1}`}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <video
               ref={videoRef}
               className="mt-4 max-h-[60vh] w-full rounded-xl bg-black object-contain"
@@ -912,9 +1016,45 @@ const AdminPharmacy = () => {
               autoPlay
               playsInline
             />
+            <div className="mt-4 flex flex-wrap gap-2">
+              <input
+                ref={barcodeImageInputRef}
+                type="file"
+                accept="image/*"
+                onChange={handleBarcodeImage}
+                className="sr-only"
+                aria-label="Upload an image containing a barcode"
+              />
+              <button
+                type="button"
+                onClick={() => barcodeImageInputRef.current?.click()}
+                disabled={imageScanning}
+                className="inline-flex items-center gap-2 rounded-xl border border-purple-200 px-4 py-2 text-sm font-bold text-purple-700 hover:bg-purple-50 disabled:opacity-60"
+              >
+                <Upload className="h-4 w-4" />
+                {imageScanning ? "Reading image..." : "Upload barcode image"}
+              </button>
+              {torchSupported && (
+                <button
+                  type="button"
+                  onClick={toggleTorch}
+                  aria-pressed={torchOn}
+                  className="inline-flex items-center gap-2 rounded-xl border border-gray-300 px-4 py-2 text-sm font-bold text-gray-700 hover:bg-gray-50"
+                >
+                  <Flashlight className="h-4 w-4" />
+                  {torchOn ? "Turn flashlight off" : "Turn flashlight on"}
+                </button>
+              )}
+            </div>
+            {cameraDevices.length === 1 && (
+              <p className="mt-2 text-xs text-gray-500">
+                Camera: {cameraDevices[0].label || "Default camera"}
+              </p>
+            )}
             <p className="mt-3 text-xs text-gray-500">
-              Camera access requires permission and a secure page (HTTPS or localhost).
-              Scanning fills the barcode only; enter product and batch details manually.
+              Keep the barcode centered, steady, and free from glare. You can choose a
+              different webcam or upload a clear barcode image. The flashlight appears
+              only when supported by the camera.
             </p>
             {scannerError && (
               <p role="alert" className="mt-3 text-sm font-semibold text-rose-700">

@@ -116,10 +116,12 @@ valid manufacturing and expiry dates; eligible orders consume the earliest
 expiring stock.
 
 Administrators can enter a barcode manually or use the camera scanner in the
-web app. Browser camera access requires user permission and a secure context:
-HTTPS in deployed environments or `localhost` during local development. The
-scanner reads the barcode value only; medicine composition and batch details
-must still be entered and verified manually.
+web app, choose between available webcams, or upload a clear barcode image.
+The scanner also offers a flashlight control on cameras that support it.
+Browser camera access requires user permission and a secure context: HTTPS in
+deployed environments or `localhost` during local development. Scanning reads
+the barcode value only; medicine composition and batch details must still be
+entered and verified manually.
 
 To create a migration after changing SQLAlchemy models:
 
