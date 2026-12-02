@@ -11,8 +11,16 @@ export const doctorService = {
     return response.data;
   },
 
+  getMyAvailability: async () => {
+    const response = await api.get("/doctors/me/availability");
+    return response.data;
+  },
+
   setAvailability: async (availabilityData) => {
-    const response = await api.post("/doctors/availability", availabilityData);
+    const response = await api.put(
+      "/doctors/me/availability",
+      availabilityData,
+    );
     return response.data;
   },
 

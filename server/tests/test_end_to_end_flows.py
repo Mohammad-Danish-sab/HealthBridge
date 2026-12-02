@@ -157,10 +157,67 @@ async def test_core_healthcare_workflow(client, db_session):
     assert verify_res.status_code == 200
     assert verify_res.json()["is_verified"] is True
 
+    no_saved_schedule = await client.get(
+        "/api/v1/appointments/slots",
+        headers=p_headers,
+        params={"doctor_id": doctor_profile_id, "target_date": "2026-12-08"},
+    )
+    assert no_saved_schedule.status_code == 200
+    assert no_saved_schedule.json() == []
+
+    saved_schedule = await client.get(
+        "/api/v1/doctors/me/availability",
+        headers=d_headers,
+    )
+    assert saved_schedule.status_code == 200
+    assert saved_schedule.json() == []
+
+    overlapping_schedule = await client.put(
+        "/api/v1/doctors/me/availability",
+        headers=d_headers,
+        json=[
+            {
+                "day_of_week": "TUESDAY",
+                "start_time": "09:00",
+                "end_time": "12:00",
+                "slot_duration_minutes": 30,
+            },
+            {
+                "day_of_week": "TUESDAY",
+                "start_time": "11:00",
+                "end_time": "13:00",
+                "slot_duration_minutes": 30,
+            },
+        ],
+    )
+    assert overlapping_schedule.status_code == 422
+
+    set_schedule = await client.put(
+        "/api/v1/doctors/me/availability",
+        headers=d_headers,
+        json=[
+            {
+                "day_of_week": "TUESDAY",
+                "start_time": "09:00",
+                "end_time": "17:00",
+                "slot_duration_minutes": 30,
+            }
+        ],
+    )
+    assert set_schedule.status_code == 200
+    assert len(set_schedule.json()) == 1
+
+    saved_schedule = await client.get(
+        "/api/v1/doctors/me/availability",
+        headers=d_headers,
+    )
+    assert saved_schedule.status_code == 200
+    assert saved_schedule.json()[0]["day_of_week"] == "TUESDAY"
+
     # 6. Patient books appointment
     booking_payload = {
         "doctor_id": doctor_profile_id,
-        "appointment_date": "2026-12-01",
+        "appointment_date": "2026-12-08",
         "start_time": "10:00:00",
         "end_time": "10:30:00",
         "reason": "Routine cardiac checkup"

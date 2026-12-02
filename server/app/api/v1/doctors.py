@@ -146,6 +146,20 @@ async def replace_my_availability(
     current_user: Annotated[User, Depends(_doctor_only)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> list[AvailabilityItem]:
+    windows_by_day: dict[DayOfWeek, list[AvailabilityItem]] = {}
+    for item in items:
+        windows_by_day.setdefault(item.day_of_week, []).append(item)
+    for windows in windows_by_day.values():
+        windows.sort(key=lambda item: item.start_time)
+        if any(
+            current.start_time < previous.end_time
+            for previous, current in zip(windows, windows[1:])
+        ):
+            raise HTTPException(
+                status_code=422,
+                detail="Availability windows on the same day cannot overlap.",
+            )
+
     profile = await db.scalar(
         select(DoctorProfile).where(DoctorProfile.user_id == current_user.id)
     )
@@ -164,7 +178,12 @@ async def replace_my_availability(
         ]
     )
     await db.commit()
-    return items
+    result = await db.scalars(
+        select(DoctorAvailability)
+        .where(DoctorAvailability.doctor_id == profile.id)
+        .order_by(DoctorAvailability.day_of_week, DoctorAvailability.start_time)
+    )
+    return list(result.all())
 
 
 @router.post("/availability", response_model=list[AvailabilityItem])
@@ -174,6 +193,25 @@ async def replace_availability_alias(
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> list[AvailabilityItem]:
     return await replace_my_availability(items, current_user, db)
+
+
+@router.get("/me/availability", response_model=list[AvailabilityItem])
+async def read_my_availability(
+    current_user: Annotated[User, Depends(_doctor_only)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> list[DoctorAvailability]:
+    profile = await db.scalar(
+        select(DoctorProfile).where(DoctorProfile.user_id == current_user.id)
+    )
+    if profile is None:
+        raise HTTPException(status_code=404, detail="Create a doctor profile first.")
+
+    result = await db.scalars(
+        select(DoctorAvailability)
+        .where(DoctorAvailability.doctor_id == profile.id)
+        .order_by(DoctorAvailability.day_of_week, DoctorAvailability.start_time)
+    )
+    return list(result.all())
 
 
 @router.get("/{doctor_id}", response_model=DoctorProfileResponse)
