@@ -85,6 +85,14 @@ export default function PharmacyCatalog() {
 
   const order = async (medicine) => {
     setMessage(null);
+    if (Number(medicine.available_quantity) <= 0) {
+      setMessage({
+        type: "error",
+        text: "This medicine has no unexpired, dated stock available to order.",
+      });
+      return;
+    }
+
     if (deliveryAddress.trim().length < 8) {
       setMessage({
         type: "error",
@@ -196,6 +204,15 @@ export default function PharmacyCatalog() {
                   {medicine.description ||
                     "Medicine details are available from the pharmacy."}
                 </p>
+                {medicine.composition && (
+                  <p className="mt-3 text-sm text-slate-700">
+                    <span className="font-bold">Composition:</span>{" "}
+                    {medicine.composition}
+                  </p>
+                )}
+                <p className="mt-2 text-sm font-semibold text-emerald-700">
+                  {medicine.available_quantity} units available
+                </p>
                 {medicine.requires_prescription && (
                   <div className="mt-4">
                     <label
@@ -243,10 +260,17 @@ export default function PharmacyCatalog() {
                   </p>
                   <button
                     onClick={() => order(medicine)}
-                    disabled={orderingId === medicine.id}
+                    disabled={
+                      orderingId === medicine.id ||
+                      Number(medicine.available_quantity) <= 0
+                    }
                     className="rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
                   >
-                    {orderingId === medicine.id ? "Adding..." : "Order"}
+                    {orderingId === medicine.id
+                      ? "Adding..."
+                      : Number(medicine.available_quantity) <= 0
+                        ? "Out of stock"
+                        : "Order"}
                   </button>
                 </div>
               </article>

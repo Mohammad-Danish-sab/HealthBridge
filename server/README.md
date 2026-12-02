@@ -104,6 +104,23 @@ python -m pip install -r requirements.txt
 alembic upgrade head
 ```
 
+## Pharmacy barcode and batch inventory
+
+The pharmacy catalog stores each medicine's barcode and composition on its
+product record, and tracks manufacturing date, expiry date, and quantity per
+stock batch. Apply the current Alembic migration before using the updated
+pharmacy endpoints. Existing inventory is preserved as legacy batches, but
+without known dates it is not orderable until an administrator records the
+actual dates in the pharmacy inventory page. New and restocked batches require
+valid manufacturing and expiry dates; eligible orders consume the earliest
+expiring stock.
+
+Administrators can enter a barcode manually or use the camera scanner in the
+web app. Browser camera access requires user permission and a secure context:
+HTTPS in deployed environments or `localhost` during local development. The
+scanner reads the barcode value only; medicine composition and batch details
+must still be entered and verified manually.
+
 To create a migration after changing SQLAlchemy models:
 
 ```powershell

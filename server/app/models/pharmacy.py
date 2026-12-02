@@ -1,6 +1,19 @@
 import enum
-from datetime import datetime
-from sqlalchemy import Column, String, Integer, Float, ForeignKey, DateTime, Enum, Text, Boolean
+from datetime import date, datetime
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    Column,
+    Date,
+    DateTime,
+    Enum,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import relationship
 from app.models.user import Base
 from app.core.time import utc_now
@@ -33,13 +46,57 @@ class Medicine(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     name = Column(String, nullable=False, index=True)
+    barcode = Column(String(128), nullable=True, unique=True, index=True)
     manufacturer = Column(String, nullable=False)
+    composition = Column(Text, nullable=True)
     description = Column(Text, nullable=True)
     unit_price = Column(Float, nullable=False)
     stock_quantity = Column(Integer, nullable=False, default=0)
     requires_prescription = Column(Boolean, default=False, nullable=False)
     is_active = Column(Boolean, default=True, nullable=False)
     created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+    batches = relationship(
+        "MedicineBatch",
+        back_populates="medicine",
+        cascade="all, delete-orphan",
+    )
+
+    @property
+    def available_quantity(self) -> int:
+        today = date.today()
+        return sum(
+            batch.quantity
+            for batch in self.batches
+            if batch.quantity > 0
+            and batch.manufacturing_date is not None
+            and batch.expiry_date is not None
+            and batch.manufacturing_date <= today <= batch.expiry_date
+        )
+
+
+class MedicineBatch(Base):
+    __tablename__ = "medicine_batches"
+    __table_args__ = (
+        CheckConstraint("quantity >= 0", name="ck_medicine_batches_quantity_nonnegative"),
+        UniqueConstraint("medicine_id", "batch_number", name="uq_medicine_batches_number"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    medicine_id = Column(
+        Integer,
+        ForeignKey("medicines.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    batch_number = Column(String(100), nullable=True)
+    manufacturing_date = Column(Date, nullable=True)
+    expiry_date = Column(Date, nullable=True, index=True)
+    quantity = Column(Integer, nullable=False, default=0)
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+    medicine = relationship("Medicine", back_populates="batches")
+    order_allocations = relationship("OrderItemBatch", back_populates="batch")
 
 class Order(Base):
     __tablename__ = "orders"
@@ -67,6 +124,37 @@ class OrderItem(Base):
 
     order = relationship("Order", back_populates="items")
     medicine = relationship("Medicine")
+    batch_allocations = relationship(
+        "OrderItemBatch",
+        back_populates="order_item",
+        cascade="all, delete-orphan",
+    )
+
+
+class OrderItemBatch(Base):
+    __tablename__ = "order_item_batches"
+    __table_args__ = (
+        CheckConstraint("quantity > 0", name="ck_order_item_batches_quantity_positive"),
+        UniqueConstraint("order_item_id", "batch_id", name="uq_order_item_batches_allocation"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    order_item_id = Column(
+        Integer,
+        ForeignKey("order_items.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    batch_id = Column(
+        Integer,
+        ForeignKey("medicine_batches.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    quantity = Column(Integer, nullable=False)
+
+    order_item = relationship("OrderItem", back_populates="batch_allocations")
+    batch = relationship("MedicineBatch", back_populates="order_allocations")
 
 class Complaint(Base):
     __tablename__ = "complaints"
