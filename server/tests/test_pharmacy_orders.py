@@ -25,6 +25,20 @@ async def _create_patient(db_session, email="pharmacy-patient@example.test"):
     }
 
 
+async def _create_admin(db_session):
+    admin = User(
+        email="pharmacy-admin@example.test",
+        hashed_password="not-used",
+        full_name="Pharmacy Admin",
+        role=UserRole.ADMIN,
+    )
+    db_session.add(admin)
+    await db_session.flush()
+    return {
+        "Authorization": f"Bearer {create_access_token(admin.id)}"
+    }
+
+
 async def _create_prescription(db_session, patient_id, suffix, medicine_name):
     doctor_user = User(
         email=f"prescription-doctor-{suffix}@example.test",
@@ -265,6 +279,118 @@ async def test_patient_can_order_medicine_named_on_their_prescription(
 
     assert response.status_code == 201
     assert response.json()["prescription_id"] == prescription_id
+    assert await db_session.scalar(
+        select(Medicine.stock_quantity).where(Medicine.id == medicine_id)
+    ) == 3
+
+
+@pytest.mark.asyncio
+async def test_cancelling_order_restores_inventory_once(client, db_session):
+    _, patient_headers = await _create_patient(db_session)
+    admin_headers = await _create_admin(db_session)
+    medicine = Medicine(
+        name="Cancelable Medicine",
+        manufacturer="HealthBridge",
+        unit_price=5.0,
+        stock_quantity=4,
+        is_active=True,
+    )
+    db_session.add(medicine)
+    await db_session.commit()
+    medicine_id = medicine.id
+
+    placed = await client.post(
+        "/api/v1/pharmacy/orders",
+        headers=patient_headers,
+        json={
+            "shipping_address": "10 Example Street",
+            "items": [{"medicine_id": medicine_id, "quantity": 2}],
+        },
+    )
+    assert placed.status_code == 201
+    order_id = placed.json()["id"]
+    assert await db_session.scalar(
+        select(Medicine.stock_quantity).where(Medicine.id == medicine_id)
+    ) == 2
+
+    processing = await client.patch(
+        f"/api/v1/pharmacy/orders/{order_id}/status",
+        headers=admin_headers,
+        json={"status": "PROCESSING"},
+    )
+    assert processing.status_code == 200
+    cancelled = await client.patch(
+        f"/api/v1/pharmacy/orders/{order_id}/status",
+        headers=admin_headers,
+        json={"status": "CANCELLED"},
+    )
+    assert cancelled.status_code == 200
+    assert cancelled.json()["status"] == "CANCELLED"
+    assert await db_session.scalar(
+        select(Medicine.stock_quantity).where(Medicine.id == medicine_id)
+    ) == 4
+
+    repeated_cancellation = await client.patch(
+        f"/api/v1/pharmacy/orders/{order_id}/status",
+        headers=admin_headers,
+        json={"status": "CANCELLED"},
+    )
+    assert repeated_cancellation.status_code == 409
+    assert await db_session.scalar(
+        select(Medicine.stock_quantity).where(Medicine.id == medicine_id)
+    ) == 4
+
+
+@pytest.mark.asyncio
+async def test_order_status_rejects_skipped_and_terminal_transitions(
+    client, db_session
+):
+    _, patient_headers = await _create_patient(db_session)
+    admin_headers = await _create_admin(db_session)
+    medicine = Medicine(
+        name="Tracked Medicine",
+        manufacturer="HealthBridge",
+        unit_price=5.0,
+        stock_quantity=4,
+        is_active=True,
+    )
+    db_session.add(medicine)
+    await db_session.commit()
+    medicine_id = medicine.id
+
+    placed = await client.post(
+        "/api/v1/pharmacy/orders",
+        headers=patient_headers,
+        json={
+            "shipping_address": "10 Example Street",
+            "items": [{"medicine_id": medicine_id, "quantity": 1}],
+        },
+    )
+    assert placed.status_code == 201
+    order_id = placed.json()["id"]
+
+    skipped_status = await client.patch(
+        f"/api/v1/pharmacy/orders/{order_id}/status",
+        headers=admin_headers,
+        json={"status": "DELIVERED"},
+    )
+    assert skipped_status.status_code == 409
+
+    for next_status in ("PROCESSING", "DISPATCHED", "DELIVERED"):
+        response = await client.patch(
+            f"/api/v1/pharmacy/orders/{order_id}/status",
+            headers=admin_headers,
+            json={"status": next_status},
+        )
+        assert response.status_code == 200
+        assert response.json()["status"] == next_status
+
+    cancellation_after_delivery = await client.patch(
+        f"/api/v1/pharmacy/orders/{order_id}/status",
+        headers=admin_headers,
+        json={"status": "CANCELLED"},
+    )
+    assert cancellation_after_delivery.status_code == 409
     assert await db_session.scalar(
         select(Medicine.stock_quantity).where(Medicine.id == medicine_id)
     ) == 3

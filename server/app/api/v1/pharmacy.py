@@ -20,6 +20,14 @@ from app.api.deps import get_current_user, RoleChecker
 
 router = APIRouter(prefix="/pharmacy", tags=["Pharmacy"])
 
+ORDER_STATUS_TRANSITIONS = {
+    OrderStatus.PLACED: {OrderStatus.PROCESSING, OrderStatus.CANCELLED},
+    OrderStatus.PROCESSING: {OrderStatus.DISPATCHED, OrderStatus.CANCELLED},
+    OrderStatus.DISPATCHED: {OrderStatus.DELIVERED},
+    OrderStatus.DELIVERED: set(),
+    OrderStatus.CANCELLED: set(),
+}
+
 allow_admin = RoleChecker([UserRole.ADMIN])
 allow_patient = RoleChecker([UserRole.PATIENT])
 allow_all = RoleChecker([UserRole.PATIENT, UserRole.DOCTOR, UserRole.ADMIN])
@@ -207,16 +215,60 @@ async def update_order_status(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(allow_admin)
 ):
-    result = await db.execute(select(Order).where(Order.id == order_id))
+    result = await db.execute(
+        select(Order)
+        .options(selectinload(Order.items))
+        .where(Order.id == order_id)
+    )
     order = result.scalars().first()
     if not order:
         raise HTTPException(status_code=404, detail="Order not found.")
 
-    order.status = status_in.status
+    if status_in.status not in ORDER_STATUS_TRANSITIONS[order.status]:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Order cannot transition from {order.status.value} to {status_in.status.value}.",
+        )
+
+    previous_status = order.status
+    transition = await db.execute(
+        update(Order)
+        .where(Order.id == order_id, Order.status == previous_status)
+        .values(status=status_in.status)
+        .execution_options(synchronize_session=False)
+    )
+    if transition.rowcount != 1:
+        await db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="Order status changed concurrently. Refresh and try again.",
+        )
+
+    if status_in.status == OrderStatus.CANCELLED:
+        for item in order.items:
+            await db.execute(
+                update(Medicine)
+                .where(Medicine.id == item.medicine_id)
+                .values(stock_quantity=Medicine.stock_quantity + item.quantity)
+            )
+
     await db.commit()
-    await db.refresh(order)
 
     await log_action(
-        db, current_user.id, "UPDATE_ORDER_STATUS", "Order", order.id, f"Updated to {status_in.status}"
+        db,
+        current_user.id,
+        "UPDATE_ORDER_STATUS",
+        "Order",
+        order_id,
+        f"Updated to {status_in.status.value}",
     )
-    return order
+    updated_order = await db.execute(
+        select(Order)
+        .options(
+            selectinload(Order.patient),
+            selectinload(Order.items).selectinload(OrderItem.medicine),
+        )
+        .where(Order.id == order_id)
+        .execution_options(populate_existing=True)
+    )
+    return updated_order.scalars().first()
