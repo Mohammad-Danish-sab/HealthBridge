@@ -1,5 +1,15 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { PackagePlus, Search, ShoppingBag } from "lucide-react";
+import {
+  CheckCircle2,
+  Clock3,
+  PackageCheck,
+  PackagePlus,
+  RefreshCw,
+  Search,
+  ShoppingBag,
+  Truck,
+  XCircle,
+} from "lucide-react";
 import { pharmacyService } from "../services/pharmacyService";
 import { recordService } from "../services/recordService";
 import { useAuth } from "../context/AuthContext";
@@ -7,6 +17,9 @@ import { useAuth } from "../context/AuthContext";
 export default function PharmacyCatalog() {
   const { user } = useAuth();
   const [medicines, setMedicines] = useState([]);
+  const [orders, setOrders] = useState([]);
+  const [ordersLoading, setOrdersLoading] = useState(true);
+  const [ordersError, setOrdersError] = useState("");
   const [prescriptions, setPrescriptions] = useState([]);
   const [prescriptionError, setPrescriptionError] = useState("");
   const [selectedPrescriptionByMedicine, setSelectedPrescriptionByMedicine] =
@@ -29,6 +42,22 @@ export default function PharmacyCatalog() {
   }, []);
 
   useEffect(() => { load(); }, [load]);
+
+  const loadOrders = useCallback(async () => {
+    setOrdersLoading(true);
+    try {
+      setOrders(await pharmacyService.getMyOrders());
+      setOrdersError("");
+    } catch (error) {
+      setOrdersError(
+        error.response?.data?.detail || "We couldn't load your order history.",
+      );
+    } finally {
+      setOrdersLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { loadOrders(); }, [loadOrders]);
 
   const loadPrescriptions = useCallback(async () => {
     if (!user?.id) return;
@@ -78,11 +107,20 @@ export default function PharmacyCatalog() {
         ...(prescription && { prescription_id: prescription.id }),
       });
       setMessage({ type: "success", text: `${medicine.name} has been added to your order.` });
+      await loadOrders();
     } catch (err) {
       setMessage({ type: "error", text: err.response?.data?.detail || "Unable to place this order." });
     } finally {
       setOrderingId(null);
     }
+  };
+
+  const statusDetails = {
+    PLACED: { label: "Order placed", icon: Clock3, color: "text-amber-700 bg-amber-50" },
+    PROCESSING: { label: "Preparing order", icon: PackageCheck, color: "text-indigo-700 bg-indigo-50" },
+    DISPATCHED: { label: "On the way", icon: Truck, color: "text-sky-700 bg-sky-50" },
+    DELIVERED: { label: "Delivered", icon: CheckCircle2, color: "text-emerald-700 bg-emerald-50" },
+    CANCELLED: { label: "Cancelled", icon: XCircle, color: "text-rose-700 bg-rose-50" },
   };
 
   return (
@@ -185,6 +223,116 @@ export default function PharmacyCatalog() {
           })}
         </div>
       )}
+
+      <section
+        aria-labelledby="order-history-heading"
+        className="mt-12"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="text-xs font-bold tracking-[0.16em] text-indigo-600">
+              ORDER TRACKING
+            </p>
+            <h2
+              id="order-history-heading"
+              className="mt-1 text-2xl font-black text-slate-950"
+            >
+              Your pharmacy orders
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={loadOrders}
+            disabled={ordersLoading}
+            className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+          >
+            <RefreshCw
+              className={`h-4 w-4 ${ordersLoading ? "animate-spin" : ""}`}
+            />
+            Refresh
+          </button>
+        </div>
+
+        {ordersError && (
+          <div
+            role="alert"
+            className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
+          >
+            <span>{ordersError}</span>
+            <button
+              type="button"
+              onClick={loadOrders}
+              className="font-bold underline"
+            >
+              Try again
+            </button>
+          </div>
+        )}
+
+        {ordersLoading ? (
+          <p className="py-10 text-center text-sm text-slate-500">
+            Loading your orders...
+          </p>
+        ) : orders.length === 0 && !ordersError ? (
+          <div className="mt-5 rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500">
+            Your pharmacy orders will appear here.
+          </div>
+        ) : (
+          <div className="mt-5 space-y-4">
+            {orders.map((order) => {
+              const status = statusDetails[order.status] || statusDetails.PLACED;
+              const StatusIcon = status.icon;
+              return (
+                <article
+                  key={order.id}
+                  className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-4">
+                    <div>
+                      <p className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                        Order #{order.id}
+                      </p>
+                      <p className="mt-1 text-sm text-slate-600">
+                        Placed{" "}
+                        {new Date(order.created_at).toLocaleString()}
+                      </p>
+                    </div>
+                    <span
+                      className={`inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-sm font-bold ${status.color}`}
+                    >
+                      <StatusIcon className="h-4 w-4" />
+                      {status.label}
+                    </span>
+                  </div>
+                  <ul className="mt-4 divide-y divide-slate-100 border-y border-slate-100">
+                    {order.items.map((item) => (
+                      <li
+                        key={item.id}
+                        className="flex items-center justify-between gap-4 py-3 text-sm"
+                      >
+                        <span className="text-slate-700">
+                          {item.quantity} × {item.medicine.name}
+                        </span>
+                        <span className="shrink-0 font-semibold text-slate-900">
+                          ${(item.unit_price * item.quantity).toFixed(2)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                  <div className="mt-4 flex flex-wrap justify-between gap-2 text-sm">
+                    <span className="text-slate-500">
+                      Delivery to {order.shipping_address}
+                    </span>
+                    <span className="font-black text-slate-950">
+                      Total ${Number(order.total_amount).toFixed(2)}
+                    </span>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </section>
     </div>
   );
 }
