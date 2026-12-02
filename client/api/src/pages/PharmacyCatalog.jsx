@@ -24,6 +24,7 @@ export default function PharmacyCatalog() {
   const [prescriptionError, setPrescriptionError] = useState("");
   const [selectedPrescriptionByMedicine, setSelectedPrescriptionByMedicine] =
     useState({});
+  const [deliveryAddress, setDeliveryAddress] = useState("");
   const [search, setSearch] = useState("");
   const [message, setMessage] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -84,6 +85,14 @@ export default function PharmacyCatalog() {
 
   const order = async (medicine) => {
     setMessage(null);
+    if (deliveryAddress.trim().length < 8) {
+      setMessage({
+        type: "error",
+        text: "Enter a delivery address with at least 8 characters before ordering.",
+      });
+      return;
+    }
+
     const matching = medicine.requires_prescription
       ? matchingPrescriptions(medicine)
       : [];
@@ -103,7 +112,7 @@ export default function PharmacyCatalog() {
     try {
       await pharmacyService.placeOrder({
         items: [{ medicine_id: medicine.id, quantity: 1 }],
-        shipping_address: "Patient address",
+        shipping_address: deliveryAddress.trim(),
         ...(prescription && { prescription_id: prescription.id }),
       });
       setMessage({ type: "success", text: `${medicine.name} has been added to your order.` });
@@ -133,6 +142,28 @@ export default function PharmacyCatalog() {
       <div className="mt-8 flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm sm:flex-row">
         <label className="flex flex-1 items-center gap-3 px-3"><Search className="h-5 w-5 text-slate-400" /><span className="sr-only">Search medicine</span><input value={search} onChange={(event) => setSearch(event.target.value)} onKeyDown={(event) => event.key === "Enter" && load(search)} placeholder="Search medicine or treatment" className="w-full py-2 text-sm outline-none placeholder:text-slate-400" /></label>
         <button onClick={() => load(search)} className="rounded-xl bg-slate-900 px-5 py-3 text-sm font-bold text-white transition hover:bg-indigo-600">Search catalog</button>
+      </div>
+
+      <div className="mt-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <label
+          htmlFor="delivery-address"
+          className="block text-sm font-bold text-slate-800"
+        >
+          Delivery address
+        </label>
+        <textarea
+          id="delivery-address"
+          value={deliveryAddress}
+          onChange={(event) => setDeliveryAddress(event.target.value)}
+          maxLength={500}
+          rows={2}
+          placeholder="Enter your complete street address, city, and postal code"
+          className="mt-2 w-full resize-y rounded-xl border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+          aria-describedby="delivery-address-help"
+        />
+        <p id="delivery-address-help" className="mt-1 text-xs text-slate-500">
+          Required for delivery. Use at least 8 characters.
+        </p>
       </div>
 
       {message && <div role="status" className={`mt-5 rounded-xl border px-4 py-3 text-sm font-semibold ${message.type === "error" ? "border-rose-100 bg-rose-50 text-rose-700" : "border-emerald-100 bg-emerald-50 text-emerald-700"}`}>{message.text}</div>}

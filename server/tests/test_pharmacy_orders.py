@@ -164,6 +164,42 @@ async def test_insufficient_stock_rolls_back_all_order_reservations(client, db_s
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "shipping_address",
+    ["", "     ", "Short"],
+)
+async def test_order_rejects_missing_or_too_short_delivery_address(
+    client, db_session, shipping_address
+):
+    _, headers = await _create_patient(db_session)
+    medicine = Medicine(
+        name="Address Test Medicine",
+        manufacturer="HealthBridge",
+        unit_price=2.0,
+        stock_quantity=3,
+        is_active=True,
+    )
+    db_session.add(medicine)
+    await db_session.commit()
+    medicine_id = medicine.id
+
+    response = await client.post(
+        "/api/v1/pharmacy/orders",
+        headers=headers,
+        json={
+            "shipping_address": shipping_address,
+            "items": [{"medicine_id": medicine_id, "quantity": 1}],
+        },
+    )
+
+    assert response.status_code == 422
+    assert await db_session.scalar(
+        select(Medicine.stock_quantity).where(Medicine.id == medicine_id)
+    ) == 3
+    assert await db_session.scalar(select(func.count(Order.id))) == 0
+
+
+@pytest.mark.asyncio
 async def test_prescription_medicine_requires_a_matching_patient_prescription(
     client, db_session
 ):
