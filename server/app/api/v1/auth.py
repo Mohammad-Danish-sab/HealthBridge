@@ -1,7 +1,7 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.rate_limit import limiter
@@ -55,21 +55,37 @@ async def login(
     if "application/json" in content_type:
         payload = await request.json()
         credentials = LoginRequest(
-            email=payload.get("email") or payload.get("username", ""),
+            identifier=(
+                payload.get("identifier")
+                or payload.get("email")
+                or payload.get("username", "")
+            ),
             password=payload.get("password", ""),
         )
     else:
         form = await request.form()
         credentials = LoginRequest(
-            email=str(form.get("email") or form.get("username") or ""),
+            identifier=str(
+                form.get("identifier")
+                or form.get("email")
+                or form.get("username")
+                or ""
+            ),
             password=str(form.get("password") or ""),
         )
-    email = credentials.email.strip().lower()
-    user = await db.scalar(select(User).where(User.email == email))
+    identifier = credentials.identifier.strip().lower()
+    user = await db.scalar(
+        select(User).where(
+            or_(
+                User.email == identifier,
+                (User.username == identifier) & (User.role == UserRole.ADMIN),
+            )
+        )
+    )
     if user is None or not verify_password(credentials.password, user.hashed_password):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Incorrect email or password.",
+            detail="Incorrect username/email or password.",
             headers={"WWW-Authenticate": "Bearer"},
         )
     if not user.is_active:

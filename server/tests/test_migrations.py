@@ -48,6 +48,16 @@ def test_direct_chat_migration_supports_sqlite_upgrade_and_downgrade(tmp_path):
             )
         }
         assert "qualifications" in doctor_columns
+        user_columns = {
+            column[1]: column for column in connection.execute("PRAGMA table_info(users)")
+        }
+        assert user_columns["username"][3] == 0
+        username_indexes = {
+            index[1]: index
+            for index in connection.execute("PRAGMA index_list(users)")
+        }
+        assert "ix_users_username" in username_indexes
+        assert username_indexes["ix_users_username"][2] == 1
 
         foreign_keys = {
             row[2]: row[3]
@@ -57,4 +67,9 @@ def test_direct_chat_migration_supports_sqlite_upgrade_and_downgrade(tmp_path):
         assert foreign_keys["appointments"] == "appointment_id"
 
     _run_alembic(database_url, "downgrade", "-1")
+    with sqlite3.connect(database_path) as connection:
+        user_columns = {
+            column[1] for column in connection.execute("PRAGMA table_info(users)")
+        }
+        assert "username" not in user_columns
     _run_alembic(database_url, "upgrade", "head")

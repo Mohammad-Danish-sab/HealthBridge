@@ -25,8 +25,18 @@ api.interceptors.response.use(
     if (error.response && error.response.status === 401) {
       localStorage.removeItem("hb_access_token");
       localStorage.removeItem("hb_user_role");
-      if (window.location.pathname !== "/login") {
-        window.location.href = "/login";
+      const isLoginRequest = String(error.config?.url || "").includes(
+        "/auth/login",
+      );
+      const currentPath = window.location.pathname;
+      if (
+        !isLoginRequest &&
+        currentPath !== "/login" &&
+        currentPath !== "/admin/login"
+      ) {
+        window.location.href = currentPath.startsWith("/admin")
+          ? "/admin/login"
+          : "/login";
       }
     }
     return Promise.reject(error);

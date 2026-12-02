@@ -6,6 +6,7 @@ const AuthContext = createContext(null);
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [authError, setAuthError] = useState("");
 
   useEffect(() => {
     const fetchCurrentUser = async () => {
@@ -14,9 +15,15 @@ export const AuthProvider = ({ children }) => {
         try {
           const response = await api.get("/auth/me");
           setUser(response.data);
-        } catch {
-          localStorage.removeItem("hb_access_token");
-          localStorage.removeItem("hb_user_role");
+        } catch (error) {
+          if ([401, 403].includes(error.response?.status)) {
+            localStorage.removeItem("hb_access_token");
+            localStorage.removeItem("hb_user_role");
+          } else {
+            setAuthError(
+              "We couldn't verify your saved sign-in. Check your connection and sign in again.",
+            );
+          }
           setUser(null);
         }
       }
@@ -26,19 +33,18 @@ export const AuthProvider = ({ children }) => {
     fetchCurrentUser();
   }, []);
 
-  const login = async (email, password) => {
+  const login = async (identifier, password) => {
     const response = await api.post("/auth/login", {
-      email,
+      identifier,
       password,
     });
 
-    const { access_token, user_role } = response.data;
+    const { access_token, user } = response.data;
     localStorage.setItem("hb_access_token", access_token);
-    localStorage.setItem("hb_user_role", user_role);
-
-    const userProfile = await api.get("/auth/me");
-    setUser(userProfile.data);
-    return userProfile.data;
+    localStorage.setItem("hb_user_role", user.role);
+    setAuthError("");
+    setUser(user);
+    return user;
   };
 
   const register = async (userData) => {
@@ -49,10 +55,13 @@ export const AuthProvider = ({ children }) => {
     localStorage.removeItem("hb_access_token");
     localStorage.removeItem("hb_user_role");
     setUser(null);
+    setAuthError("");
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, logout }}>
+    <AuthContext.Provider
+      value={{ user, loading, authError, login, register, logout }}
+    >
       {children}
     </AuthContext.Provider>
   );

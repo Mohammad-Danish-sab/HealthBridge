@@ -19,6 +19,7 @@ from app.schemas.pharmacy import PlatformStats
 from app.schemas.user import UserResponse
 from app.services.audit import log_action
 from app.api.deps import RoleChecker
+from app.core.admin_identity import normalize_admin_username, validate_admin_password
 from app.schemas.doctor import DoctorProfileResponse
 from app.schemas.doctor import AvailabilityItem, DoctorProfileCreate
 from app.api.deps import hash_password
@@ -59,9 +60,23 @@ class AuditLogResponse(BaseModel):
 
 class AdminUserCreate(BaseModel):
     email: str = Field(min_length=3, max_length=320)
+    username: str | None = Field(
+        default=None,
+        min_length=3,
+        max_length=50,
+        pattern=r"^[a-zA-Z0-9._-]+$",
+    )
     password: str = Field(min_length=8, max_length=128)
     full_name: str = Field(min_length=1, max_length=200)
     role: Literal[UserRole.PATIENT, UserRole.ADMIN] = UserRole.PATIENT
+
+
+class AdminUsernameUpdate(BaseModel):
+    username: str = Field(
+        min_length=3,
+        max_length=50,
+        pattern=r"^[a-zA-Z0-9._-]+$",
+    )
 
 
 class AdminDoctorCreate(BaseModel):
@@ -100,8 +115,32 @@ async def create_user(
     if await db.scalar(select(User.id).where(User.email == email)):
         raise HTTPException(status_code=409, detail="An account with this email already exists.")
 
+    username = None
+    if payload.role == UserRole.ADMIN:
+        if payload.username is None:
+            raise HTTPException(
+                status_code=422,
+                detail="An administrator username is required.",
+            )
+        try:
+            username = normalize_admin_username(payload.username)
+            validate_admin_password(payload.password, username)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if await db.scalar(select(User.id).where(User.username == username)):
+            raise HTTPException(
+                status_code=409,
+                detail="That administrator username is already in use.",
+            )
+    elif payload.username is not None:
+        raise HTTPException(
+            status_code=422,
+            detail="Usernames are reserved for administrator accounts.",
+        )
+
     user = User(
         email=email,
+        username=username,
         full_name=full_name,
         hashed_password=hash_password(payload.password),
         role=payload.role,
@@ -111,10 +150,60 @@ async def create_user(
         await db.commit()
     except IntegrityError as exc:
         await db.rollback()
-        raise HTTPException(status_code=409, detail="An account with this email already exists.") from exc
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "The email or administrator username is already in use."
+                if username is not None
+                else "An account with this email already exists."
+            ),
+        ) from exc
     await db.refresh(user)
     await log_action(db, current_user.id, "CREATE_USER", "User", user.id, f"Created {user.role.value} account")
     return user
+
+
+@router.patch("/users/{user_id}/username", response_model=UserResponse)
+async def update_admin_username(
+    user_id: int,
+    payload: AdminUsernameUpdate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(allow_admin),
+):
+    if user_id != current_user.id:
+        raise HTTPException(
+            status_code=403,
+            detail="Administrators can only change their own sign-in username.",
+        )
+    username = normalize_admin_username(payload.username)
+    existing = await db.scalar(
+        select(User.id).where(User.username == username, User.id != user_id)
+    )
+    if existing is not None:
+        raise HTTPException(
+            status_code=409,
+            detail="That administrator username is already in use.",
+        )
+
+    current_user.username = username
+    try:
+        await db.commit()
+    except IntegrityError as exc:
+        await db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="That administrator username is already in use.",
+        ) from exc
+    await db.refresh(current_user)
+    await log_action(
+        db,
+        current_user.id,
+        "UPDATE_ADMIN_USERNAME",
+        "User",
+        current_user.id,
+        "Updated administrator sign-in username",
+    )
+    return current_user
 
 
 @router.post("/doctors", response_model=DoctorProfileResponse, status_code=201)

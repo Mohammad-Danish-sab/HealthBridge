@@ -16,6 +16,13 @@ export const adminService = {
     return response.data;
   },
 
+  updateAdminUsername: async (userId, username) => {
+    const response = await api.patch(`/admin/users/${userId}/username`, {
+      username,
+    });
+    return response.data;
+  },
+
   toggleUserStatus: async (userId) => {
     const response = await api.patch(`/admin/users/${userId}/toggle-status`);
     return response.data;

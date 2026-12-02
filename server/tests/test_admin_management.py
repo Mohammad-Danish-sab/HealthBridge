@@ -1,6 +1,9 @@
 import pytest
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import select
 
 from app.api.deps import create_access_token, hash_password
+from app.main import app
 from app.models.user import User, UserRole
 
 
@@ -35,6 +38,32 @@ async def test_admin_can_create_users_but_cannot_use_generic_route_for_doctors(
     assert created.status_code == 201
     assert created.json()["role"] == "PATIENT"
     assert "hashed_password" not in created.json()
+
+    admin_without_username = await client.post(
+        "/api/v1/admin/users",
+        headers=headers,
+        json={
+            "email": "new-admin@test.com",
+            "password": "AnotherAdminPassphrase123!",
+            "full_name": "New Admin",
+            "role": "ADMIN",
+        },
+    )
+    assert admin_without_username.status_code == 422
+
+    created_admin = await client.post(
+        "/api/v1/admin/users",
+        headers=headers,
+        json={
+            "email": "new-admin@test.com",
+            "username": "new.admin",
+            "password": "AnotherAdminPassphrase123!",
+            "full_name": "New Admin",
+            "role": "ADMIN",
+        },
+    )
+    assert created_admin.status_code == 201
+    assert created_admin.json()["username"] == "new.admin"
 
     doctor_role = await client.post(
         "/api/v1/admin/users",
@@ -155,3 +184,39 @@ async def test_non_admin_cannot_create_users_or_change_doctor_availability(
         },
     )
     assert created.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_admin_can_set_own_username_for_sign_in(client, db_session):
+    headers = await create_admin(db_session)
+    admin = await db_session.scalar(
+        select(User).where(User.email == "admin-management@test.com")
+    )
+    assert admin is not None
+
+    updated = await client.patch(
+        f"/api/v1/admin/users/{admin.id}/username",
+        headers=headers,
+        json={"username": "HB.Admin"},
+    )
+    assert updated.status_code == 200
+    assert updated.json()["username"] == "hb.admin"
+
+    transport = ASGITransport(app=app, client=("198.51.100.92", 12345))
+    async with AsyncClient(transport=transport, base_url="http://test") as login_client:
+        login = await login_client.post(
+            "/api/v1/auth/login",
+            json={
+                "identifier": "HB.ADMIN",
+                "password": "SecureAdminPassword123!",
+            },
+        )
+    assert login.status_code == 200
+    assert login.json()["user"]["role"] == "ADMIN"
+
+    forbidden = await client.patch(
+        f"/api/v1/admin/users/{admin.id + 1}/username",
+        headers=headers,
+        json={"username": "another.admin"},
+    )
+    assert forbidden.status_code == 403

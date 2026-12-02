@@ -77,6 +77,7 @@ const AppFrame = () => {
               {/* Public Routes */}
               <Route path="/" element={<RootRedirect />} />
               <Route path="/login" element={<Login />} />
+              <Route path="/admin/login" element={<Login adminOnly />} />
               <Route path="/register" element={<Register />} />
               <Route
                 path="/unauthorized"
@@ -138,7 +139,14 @@ const AppFrame = () => {
               </Route>
 
               {/* Admin Protected Routes */}
-              <Route element={<ProtectedRoute allowedRoles={["ADMIN"]} />}>
+              <Route
+                element={
+                  <ProtectedRoute
+                    allowedRoles={["ADMIN"]}
+                    unauthenticatedPath="/admin/login"
+                  />
+                }
+              >
                 <Route path="/admin/dashboard" element={<AdminDashboard />} />
                 <Route path="/admin/users" element={<AdminUsers />} />
                 <Route path="/admin/pharmacy" element={<AdminPharmacy />} />

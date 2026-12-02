@@ -6,6 +6,7 @@ import { adminService } from "../../services/adminService";
 const emptyForm = {
   full_name: "",
   email: "",
+  username: "",
   password: "",
   role: "PATIENT",
 };
@@ -19,6 +20,10 @@ const AdminUsers = () => {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [form, setForm] = useState(emptyForm);
+  const [adminUsername, setAdminUsername] = useState(
+    currentUser?.username || "",
+  );
+  const [savingUsername, setSavingUsername] = useState(false);
 
   const fetchUsers = useCallback(async () => {
     try {
@@ -62,7 +67,9 @@ const AdminUsers = () => {
     setError("");
     setSuccess("");
     try {
-      await adminService.createUser(form);
+      const payload = { ...form };
+      if (payload.role !== "ADMIN") delete payload.username;
+      await adminService.createUser(payload);
       setForm(emptyForm);
       setSuccess("Account created successfully.");
       await fetchUsers();
@@ -73,6 +80,28 @@ const AdminUsers = () => {
       );
     } finally {
       setSaving(false);
+    }
+  };
+
+  const saveAdminUsername = async (event) => {
+    event.preventDefault();
+    setSavingUsername(true);
+    setError("");
+    setSuccess("");
+    try {
+      const updated = await adminService.updateAdminUsername(
+        currentUser.id,
+        adminUsername,
+      );
+      setAdminUsername(updated.username);
+      setSuccess("Administrator sign-in username updated.");
+    } catch (requestError) {
+      setError(
+        requestError.response?.data?.detail ||
+          "Unable to update the administrator username.",
+      );
+    } finally {
+      setSavingUsername(false);
     }
   };
 
@@ -129,6 +158,39 @@ const AdminUsers = () => {
       )}
 
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+        <h2 className="font-bold text-slate-900">Administrator sign-in</h2>
+        <p className="mt-1 text-sm text-slate-500">
+          Set a username for signing in at the dedicated admin page. You can
+          continue using your email address as well.
+        </p>
+        <form
+          onSubmit={saveAdminUsername}
+          className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end"
+        >
+          <label className="text-xs font-bold text-slate-600 sm:max-w-sm sm:flex-1">
+            Admin username
+            <input
+              required
+              minLength={3}
+              maxLength={50}
+              pattern="[A-Za-z0-9._-]{3,50}"
+              autoComplete="username"
+              value={adminUsername}
+              onChange={(event) => setAdminUsername(event.target.value)}
+              className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-normal text-slate-900"
+              placeholder="Your unique admin username"
+            />
+          </label>
+          <button
+            disabled={savingUsername}
+            className="rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-slate-700 disabled:opacity-60"
+          >
+            {savingUsername ? "Saving…" : "Save username"}
+          </button>
+        </form>
+      </section>
+
+      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
         <div className="mb-5 flex items-center gap-3">
           <span className="grid h-10 w-10 place-items-center rounded-xl bg-slate-100 text-slate-700">
             <UserPlus className="h-5 w-5" />
@@ -164,12 +226,29 @@ const AdminUsers = () => {
               autoComplete="email"
             />
           </label>
+          {form.role === "ADMIN" && (
+            <label className="text-xs font-bold text-slate-600">
+              Admin username
+              <input
+                required
+                minLength={3}
+                maxLength={50}
+                pattern="[A-Za-z0-9._-]{3,50}"
+                value={form.username}
+                onChange={(event) =>
+                  setForm({ ...form, username: event.target.value })
+                }
+                className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-normal text-slate-900"
+                autoComplete="username"
+              />
+            </label>
+          )}
           <label className="text-xs font-bold text-slate-600">
             Temporary password
             <input
               required
               type="password"
-              minLength={8}
+              minLength={form.role === "ADMIN" ? 16 : 8}
               maxLength={128}
               value={form.password}
               onChange={(event) => setForm({ ...form, password: event.target.value })}
@@ -182,7 +261,13 @@ const AdminUsers = () => {
               Role
               <select
                 value={form.role}
-                onChange={(event) => setForm({ ...form, role: event.target.value })}
+                onChange={(event) =>
+                  setForm({
+                    ...form,
+                    role: event.target.value,
+                    username: "",
+                  })
+                }
                 className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-900"
               >
                 <option value="PATIENT">Patient</option>

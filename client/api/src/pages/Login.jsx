@@ -1,12 +1,18 @@
 import React, { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowRight, HeartPulse, LockKeyhole, Mail } from "lucide-react";
+import {
+  ArrowRight,
+  HeartPulse,
+  LockKeyhole,
+  Mail,
+  UserRound,
+} from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 
-export default function Login() {
-  const { login } = useAuth();
+export default function Login({ adminOnly = false }) {
+  const { login, logout, authError } = useAuth();
   const navigate = useNavigate();
-  const [email, setEmail] = useState("");
+  const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -16,7 +22,12 @@ export default function Login() {
     setError("");
     setSubmitting(true);
     try {
-      const user = await login(email, password);
+      const user = await login(identifier, password);
+      if (adminOnly && user.role !== "ADMIN") {
+        logout();
+        setError("This sign-in page is for administrator accounts only.");
+        return;
+      }
       navigate(user.role === "DOCTOR" ? "/doctor/dashboard" : user.role === "ADMIN" ? "/admin/dashboard" : "/dashboard");
     } catch (err) {
       setError(err.response?.data?.detail || "Unable to sign in. Check your credentials and try again.");
@@ -34,14 +45,32 @@ export default function Login() {
         </aside>
         <form onSubmit={submit} className="p-6 sm:p-10">
           <div className="lg:hidden"><div className="grid h-10 w-10 place-items-center rounded-xl bg-indigo-600 text-white"><HeartPulse className="h-5 w-5" /></div><p className="mt-5 text-xs font-bold tracking-[0.18em] text-indigo-600">HEALTHBRIDGE</p></div>
-          <h2 className="mt-5 text-3xl font-black tracking-tight text-slate-950">Welcome back</h2><p className="mt-2 text-sm text-slate-500">Sign in to continue to your secure health space.</p>
+          <h2 className="mt-5 text-3xl font-black tracking-tight text-slate-950">{adminOnly ? "Administrator sign in" : "Welcome back"}</h2><p className="mt-2 text-sm text-slate-500">{adminOnly ? "Use your administrator username or email." : "Sign in to continue to your secure health space."}</p>
+          {authError && <div role="alert" className="mt-6 rounded-xl border border-amber-100 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-800">{authError}</div>}
           {error && <div role="alert" className="mt-6 rounded-xl border border-rose-100 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700">{error}</div>}
           <div className="mt-7 space-y-5">
-            <label className="block text-sm font-bold text-slate-700">Email address<div className="relative mt-2"><Mail className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-slate-400" /><input required type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@example.com" className="w-full rounded-xl border border-slate-200 py-2.5 pr-3 pl-10 outline-none transition placeholder:text-slate-400 focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100" /></div></label>
+            <label className="block text-sm font-bold text-slate-700">{adminOnly ? "Administrator username or email" : "Email address"}<div className="relative mt-2">{adminOnly ? <UserRound className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-slate-400" /> : <Mail className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-slate-400" />}<input required type={adminOnly ? "text" : "email"} autoComplete={adminOnly ? "username" : "email"} value={identifier} onChange={(event) => setIdentifier(event.target.value)} placeholder={adminOnly ? "Username or admin@example.com" : "you@example.com"} className="w-full rounded-xl border border-slate-200 py-2.5 pr-3 pl-10 outline-none transition placeholder:text-slate-400 focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100" /></div></label>
             <label className="block text-sm font-bold text-slate-700">Password<div className="relative mt-2"><LockKeyhole className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-slate-400" /><input required type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} className="w-full rounded-xl border border-slate-200 py-2.5 pr-3 pl-10 outline-none transition focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100" /></div></label>
           </div>
           <button disabled={submitting} type="submit" className="mt-7 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 py-3 text-sm font-bold text-white shadow-lg shadow-indigo-200 transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-70">{submitting ? "Signing in…" : "Sign in"}<ArrowRight className="h-4 w-4" /></button>
-          <p className="mt-6 text-center text-sm text-slate-600">New to HealthBridge? <Link to="/register" className="font-bold text-indigo-600 hover:text-indigo-700">Create an account</Link></p>
+          {adminOnly ? (
+            <p className="mt-6 text-center text-sm text-slate-600">
+              Not an administrator?{" "}
+              <Link to="/login" className="font-bold text-indigo-600 hover:text-indigo-700">
+                Use regular sign in
+              </Link>
+            </p>
+          ) : (
+            <>
+              <p className="mt-6 text-center text-sm text-slate-600">New to HealthBridge? <Link to="/register" className="font-bold text-indigo-600 hover:text-indigo-700">Create an account</Link></p>
+              <p className="mt-4 text-center text-xs text-slate-500">
+                Administrator?{" "}
+                <Link to="/admin/login" className="font-semibold text-indigo-600 hover:text-indigo-700">
+                  Go to admin sign in
+                </Link>
+              </p>
+            </>
+          )}
         </form>
       </div>
     </div>
