@@ -12,13 +12,17 @@ import {
   ArrowRight,
   PlusCircle,
   RotateCw,
+  FileText,
+  Upload,
 } from "lucide-react";
+import { medicalLockerService } from "../services/medicalLockerService";
 
 const PatientDashboard = () => {
   const { user } = useAuth();
   const [appointments, setAppointments] = useState([]);
   const [prescriptions, setPrescriptions] = useState([]);
   const [orders, setOrders] = useState([]);
+  const [lockerDocuments, setLockerDocuments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
 
@@ -31,9 +35,15 @@ const PatientDashboard = () => {
       appointmentService.getMyAppointments(),
       recordService.getPatientPrescriptions(user.id),
       pharmacyService.getMyOrders(),
+      medicalLockerService.getDocuments(),
     ]);
 
-    const [appointmentsResult, prescriptionsResult, ordersResult] = results;
+    const [
+      appointmentsResult,
+      prescriptionsResult,
+      ordersResult,
+      lockerDocumentsResult,
+    ] = results;
     setAppointments(
       appointmentsResult.status === "fulfilled" ? appointmentsResult.value : [],
     );
@@ -41,10 +51,15 @@ const PatientDashboard = () => {
       prescriptionsResult.status === "fulfilled" ? prescriptionsResult.value : [],
     );
     setOrders(ordersResult.status === "fulfilled" ? ordersResult.value : []);
+    setLockerDocuments(
+      lockerDocumentsResult.status === "fulfilled"
+        ? lockerDocumentsResult.value
+        : [],
+    );
 
     const failedSections = results.flatMap((result, index) =>
       result.status === "rejected"
-        ? [["appointments", "prescriptions", "orders"][index]]
+        ? [["appointments", "prescriptions", "orders", "medical documents"][index]]
         : [],
     );
     if (failedSections.length > 0) {
@@ -114,7 +129,7 @@ const PatientDashboard = () => {
       )}
 
       {/* Grid Quick Summaries */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 gap-6 md:grid-cols-3 xl:grid-cols-4">
         {/* Upcoming Appointments */}
         <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 space-y-4">
           <div className="flex justify-between items-center">
@@ -226,6 +241,55 @@ const PatientDashboard = () => {
                   </div>
                   <div className="text-xs text-gray-500">
                     Total: ${ord.total_amount.toFixed(2)}
+                  </div>
+
+                  {/* Medical Locker */}
+                  <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 space-y-4">
+                    <div className="flex justify-between items-center">
+                      <h3 className="font-bold text-gray-900 flex items-center gap-2">
+                        <FileText className="h-5 w-5 text-violet-600" /> Medical Locker
+                      </h3>
+                      <Link
+                        to="/medical-locker"
+                        className="text-xs font-semibold text-indigo-600 hover:underline flex items-center gap-1"
+                      >
+                        Open <ArrowRight className="h-3 w-3" />
+                      </Link>
+                    </div>
+                    <p className="text-2xl font-black text-slate-900">
+                      {lockerDocuments.length}
+                      <span className="ml-2 text-sm font-medium text-slate-500">
+                        stored {lockerDocuments.length === 1 ? "document" : "documents"}
+                      </span>
+                    </p>
+                    {lockerDocuments.length > 0 ? (
+                      <div className="space-y-2">
+                        {lockerDocuments.slice(0, 2).map((document) => (
+                          <div
+                            key={document.id}
+                            className="flex items-center justify-between gap-3 rounded-xl bg-slate-50 p-3"
+                          >
+                            <span className="truncate text-sm font-semibold text-slate-800">
+                              {document.name}
+                            </span>
+                            <span className="shrink-0 text-[11px] text-slate-500">
+                              {document.category}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-sm text-slate-500">
+                        Your uploaded health documents will appear here.
+                      </p>
+                    )}
+                    <Link
+                      to="/medical-locker?upload=1"
+                      className="inline-flex items-center gap-2 rounded-lg border border-indigo-200 px-3 py-2 text-xs font-bold text-indigo-700 hover:bg-indigo-50"
+                    >
+                      <Upload className="h-3.5 w-3.5" />
+                      Quick upload
+                    </Link>
                   </div>
                 </div>
               ))}

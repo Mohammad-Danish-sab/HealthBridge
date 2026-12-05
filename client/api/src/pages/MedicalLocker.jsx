@@ -99,7 +99,9 @@ const MedicalLocker = () => {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [uploadOpen, setUploadOpen] = useState(false);
+  const [uploadOpen, setUploadOpen] = useState(
+    () => new URLSearchParams(window.location.search).get("upload") === "1",
+  );
   const [editingDocument, setEditingDocument] = useState(null);
   const [form, setForm] = useState(emptyForm);
   const [selectedFile, setSelectedFile] = useState(null);
@@ -153,6 +155,17 @@ const MedicalLocker = () => {
     loadDocuments();
     loadHealthProfile();
   }, [loadDocuments, loadHealthProfile]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("upload") === "1") {
+      window.history.replaceState(
+        window.history.state,
+        "",
+        window.location.pathname,
+      );
+    }
+  }, []);
 
   useEffect(
     () => () => {
