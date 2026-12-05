@@ -15,6 +15,7 @@ import "./App.css";
 import Login from "./pages/Login";
 import Register from "./pages/Register";
 import Notifications from "./pages/Notifications";
+import SharedDocument from "./pages/SharedDocument";
 
 // Patient Pages
 import PatientDashboard from "./pages/PatientDashboard";
@@ -80,6 +81,7 @@ const AppFrame = () => {
               <Route path="/login" element={<Login />} />
               <Route path="/admin/login" element={<Login adminOnly />} />
               <Route path="/register" element={<Register />} />
+              <Route path="/shared-document" element={<SharedDocument />} />
               <Route
                 path="/unauthorized"
                 element={

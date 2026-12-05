@@ -9,6 +9,9 @@ import {
   Pencil,
   Pill,
   Search,
+  Share2,
+  Copy,
+  Clock3,
   ShieldCheck,
   Trash2,
   Upload,
@@ -70,6 +73,16 @@ const HealthIdQr = ({ healthId }) => {
   return <img src={image} alt={`QR code for Health ID ${healthId}`} className="h-36 w-36" />;
 };
 
+const ShareQr = ({ value }) => {
+  const image = useMemo(() => {
+    const svg = new BrowserQRCodeSvgWriter().write(value, 192, 192);
+    const markup = new XMLSerializer().serializeToString(svg);
+    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(markup)}`;
+  }, [value]);
+
+  return <img src={image} alt="QR code for secure document link" className="h-36 w-36" />;
+};
+
 const MedicalLocker = () => {
   const [documents, setDocuments] = useState([]);
   const [healthProfile, setHealthProfile] = useState(null);
@@ -92,6 +105,15 @@ const MedicalLocker = () => {
   const [selectedFile, setSelectedFile] = useState(null);
   const [preview, setPreview] = useState(null);
   const [previewUrl, setPreviewUrl] = useState("");
+  const [shareFor, setShareFor] = useState(null);
+  const [shares, setShares] = useState([]);
+  const [shareLoading, setShareLoading] = useState(false);
+  const [shareSaving, setShareSaving] = useState(false);
+  const [shareRecipient, setShareRecipient] = useState("");
+  const [shareExpiry, setShareExpiry] = useState("24");
+  const [shareUrl, setShareUrl] = useState("");
+  const [shareId, setShareId] = useState("");
+  const [shareError, setShareError] = useState("");
 
   const loadDocuments = useCallback(async () => {
     setLoading(true);
@@ -358,6 +380,86 @@ const MedicalLocker = () => {
         deleteError.response?.data?.detail ||
           "This document could not be deleted.",
       );
+    }
+  };
+
+  const openShareManager = async (document) => {
+    setShareFor(document);
+    setShares([]);
+    setShareUrl("");
+    setShareId("");
+    setShareRecipient("");
+    setShareExpiry("24");
+    setShareError("");
+    setShareLoading(true);
+    try {
+      setShares(await medicalLockerService.getShares(document.id));
+    } catch (loadError) {
+      setShareError(
+        loadError.response?.data?.detail ||
+          "Share history could not be loaded.",
+      );
+    } finally {
+      setShareLoading(false);
+    }
+  };
+
+  const closeShareManager = () => {
+    setShareFor(null);
+    setShareUrl("");
+    setShareId("");
+    setShareError("");
+  };
+
+  const createShareLink = async (event) => {
+    event.preventDefault();
+    if (!shareFor) return;
+    setShareSaving(true);
+    setShareError("");
+    try {
+      const created = await medicalLockerService.createShare(shareFor.id, {
+        recipient: shareRecipient.trim() || null,
+        expires_in_hours: Number(shareExpiry),
+      });
+      setShareUrl(
+        `${window.location.origin}/shared-document#token=${encodeURIComponent(created.token)}`,
+      );
+      setShareId(created.id);
+      setShares(await medicalLockerService.getShares(shareFor.id));
+    } catch (createError) {
+      setShareError(
+        createError.response?.data?.detail ||
+          "A secure share link could not be created.",
+      );
+    } finally {
+      setShareSaving(false);
+    }
+  };
+
+  const revokeShare = async (share) => {
+    if (!shareFor) return;
+    setShareError("");
+    try {
+      await medicalLockerService.revokeShare(shareFor.id, share.id);
+      setShares(await medicalLockerService.getShares(shareFor.id));
+      if (share.id === shareId) {
+        setShareUrl("");
+        setShareId("");
+      }
+    } catch (revokeError) {
+      setShareError(
+        revokeError.response?.data?.detail ||
+          "This share link could not be revoked.",
+      );
+    }
+  };
+
+  const copyShareLink = async () => {
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setNotice("Secure share link copied.");
+    } catch {
+      setShareError("Clipboard access is unavailable. Select and copy the link.");
     }
   };
 
@@ -671,6 +773,15 @@ const MedicalLocker = () => {
                   </button>
                   <button
                     type="button"
+                    onClick={() => openShareManager(document)}
+                    title="Share document securely"
+                    aria-label={`Share ${document.name}`}
+                    className="rounded-lg p-2 text-slate-500 hover:bg-indigo-50 hover:text-indigo-700"
+                  >
+                    <Share2 className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => openEdit(document)}
                     title="Edit document details"
                     aria-label={`Edit ${document.name}`}
@@ -885,6 +996,177 @@ const MedicalLocker = () => {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {shareFor && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/60 p-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="share-dialog-title"
+            className="my-auto max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 p-5 sm:px-6">
+              <div className="min-w-0">
+                <h2 id="share-dialog-title" className="text-lg font-black text-slate-900">
+                  Share a document
+                </h2>
+                <p className="mt-1 truncate text-xs text-slate-500">
+                  {shareFor.name} · read-only access
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={closeShareManager}
+                aria-label="Close sharing dialog"
+                className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="space-y-5 p-5 sm:px-6 sm:py-6">
+              <p className="rounded-xl bg-indigo-50 p-3 text-sm leading-relaxed text-indigo-900">
+                Create a temporary link for a doctor, hospital, or lab. The
+                link can view this document only, expires automatically, and
+                can be revoked at any time.
+              </p>
+              {shareError && (
+                <div role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-800">
+                  {shareError}
+                </div>
+              )}
+              <form
+                onSubmit={createShareLink}
+                className="grid gap-3 sm:grid-cols-[1fr_auto_auto]"
+              >
+                <label className="block">
+                  <span className="sr-only">Recipient name</span>
+                  <input
+                    maxLength={200}
+                    value={shareRecipient}
+                    onChange={(event) => setShareRecipient(event.target.value)}
+                    placeholder="Recipient (optional)"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm"
+                  />
+                </label>
+                <label className="block">
+                  <span className="sr-only">Link expiration</span>
+                  <select
+                    value={shareExpiry}
+                    onChange={(event) => setShareExpiry(event.target.value)}
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm"
+                  >
+                    <option value="1">Expires in 1 hour</option>
+                    <option value="24">Expires in 1 day</option>
+                    <option value="168">Expires in 7 days</option>
+                    <option value="720">Expires in 30 days</option>
+                  </select>
+                </label>
+                <button
+                  type="submit"
+                  disabled={shareSaving}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-indigo-700 disabled:opacity-60"
+                >
+                  <Share2 className="h-4 w-4" />
+                  {shareSaving ? "Creating..." : "Create link"}
+                </button>
+              </form>
+
+              {shareUrl && (
+                <div className="grid gap-4 rounded-xl border border-indigo-100 bg-indigo-50/50 p-4 sm:grid-cols-[1fr_auto] sm:items-center">
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-slate-900">
+                      Secure link ready
+                    </p>
+                    <p className="mt-1 text-xs text-slate-500">
+                      This link contains a private access token. Send it only to
+                      the intended recipient.
+                    </p>
+                    <div className="mt-3 flex gap-2">
+                      <input
+                        readOnly
+                        aria-label="Secure sharing link"
+                        value={shareUrl}
+                        onFocus={(event) => event.target.select()}
+                        className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-700"
+                      />
+                      <button
+                        type="button"
+                        onClick={copyShareLink}
+                        aria-label="Copy secure link"
+                        className="rounded-lg border border-slate-200 bg-white p-2 text-indigo-700 hover:bg-indigo-50"
+                      >
+                        <Copy className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+                  <ShareQr value={shareUrl} />
+                </div>
+              )}
+
+              <div>
+                <div className="mb-3 flex items-center gap-2">
+                  <Clock3 className="h-4 w-4 text-slate-500" />
+                  <h3 className="text-sm font-bold text-slate-900">
+                    Sharing activity
+                  </h3>
+                </div>
+                {shareLoading ? (
+                  <p className="py-4 text-center text-sm text-slate-500">
+                    Loading share history…
+                  </p>
+                ) : shares.length === 0 ? (
+                  <p className="rounded-lg bg-slate-50 p-4 text-center text-sm text-slate-500">
+                    No share links have been created for this document.
+                  </p>
+                ) : (
+                  <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
+                    {shares.map((share) => (
+                      <div
+                        key={share.id}
+                        className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center sm:justify-between"
+                      >
+                        <div>
+                          <p className="text-sm font-semibold text-slate-800">
+                            {share.recipient || "Unspecified recipient"}
+                            <span
+                              className={`ml-2 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                                share.status === "active"
+                                  ? "bg-emerald-100 text-emerald-700"
+                                  : share.status === "expired"
+                                    ? "bg-slate-100 text-slate-600"
+                                    : "bg-rose-100 text-rose-700"
+                              }`}
+                            >
+                              {share.status}
+                            </span>
+                          </p>
+                          <p className="mt-1 text-xs text-slate-500">
+                            Expires {displayDate(share.expires_at)} · opened{" "}
+                            {share.access_count}{" "}
+                            {share.access_count === 1 ? "time" : "times"}
+                            {share.last_accessed_at
+                              ? ` · last opened ${displayDate(share.last_accessed_at)}`
+                              : ""}
+                          </p>
+                        </div>
+                        {share.status === "active" && (
+                          <button
+                            type="button"
+                            onClick={() => revokeShare(share)}
+                            className="self-start rounded-lg border border-rose-200 px-3 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-50 sm:self-auto"
+                          >
+                            Revoke access
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
         </div>
       )}

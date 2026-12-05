@@ -1,5 +1,5 @@
 from datetime import date, datetime
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -32,3 +32,27 @@ class HealthDocumentResponse(BaseModel):
     document_date: Optional[date] = None
     created_at: datetime
     updated_at: datetime
+
+
+class MedicalDocumentShareCreate(BaseModel):
+    recipient: Optional[str] = Field(default=None, max_length=200)
+    expires_in_hours: int = Field(default=24, ge=1, le=720)
+
+
+class MedicalDocumentShareResponse(BaseModel):
+    id: str
+    recipient: Optional[str] = None
+    status: Literal["active", "expired", "revoked"]
+    expires_at: datetime
+    revoked_at: Optional[datetime] = None
+    access_count: int
+    last_accessed_at: Optional[datetime] = None
+    created_at: datetime
+
+
+class MedicalDocumentShareCreated(MedicalDocumentShareResponse):
+    token: str
+
+
+class MedicalDocumentShareAccess(BaseModel):
+    token: str = Field(min_length=32, max_length=128)

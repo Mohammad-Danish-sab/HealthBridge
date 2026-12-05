@@ -32,4 +32,37 @@ export const medicalLockerService = {
   deleteDocument: async (documentId) => {
     await api.delete(`/medical-locker/documents/${documentId}`);
   },
+
+  createShare: async (documentId, shareOptions) => {
+    const response = await api.post(
+      `/medical-locker/documents/${documentId}/shares`,
+      shareOptions,
+    );
+    return response.data;
+  },
+
+  getShares: async (documentId) => {
+    const response = await api.get(
+      `/medical-locker/documents/${documentId}/shares`,
+    );
+    return response.data;
+  },
+
+  revokeShare: async (documentId, shareId) => {
+    await api.delete(
+      `/medical-locker/documents/${documentId}/shares/${shareId}`,
+    );
+  },
+
+  accessSharedDocument: async (token) => {
+    const response = await api.post(
+      "/medical-locker/shared/access",
+      { token },
+      { responseType: "blob" },
+    );
+    return {
+      blob: response.data,
+      contentType: response.headers["content-type"],
+    };
+  },
 };

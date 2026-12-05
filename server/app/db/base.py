@@ -8,6 +8,7 @@ from app.models.medical_record import (
     PrescriptionItem,
     LabReport,
     HealthDocument,
+    MedicalDocumentShare,
 )
 from app.models.pharmacy import (
     Medicine,

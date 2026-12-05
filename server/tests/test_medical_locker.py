@@ -1,6 +1,10 @@
+from datetime import timedelta
+
 import pytest
 
 from app.api.deps import create_access_token
+from app.core.time import utc_now
+from app.models.medical_record import MedicalDocumentShare
 from app.models.user import User, UserRole
 
 
@@ -146,3 +150,101 @@ async def test_locker_rejects_mismatched_and_unsupported_uploads(
     assert unsupported.status_code == 415
     assert unauthorized.status_code == 401
     assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.asyncio
+async def test_patient_can_issue_expiring_revocable_read_only_share(
+    client, db_session, tmp_path, monkeypatch
+):
+    from app.api.v1 import medical_locker
+
+    monkeypatch.setattr(medical_locker, "STORAGE_DIR", tmp_path)
+    owner = User(
+        email="share-owner@example.test",
+        hashed_password="unused",
+        full_name="Share Owner",
+        role=UserRole.PATIENT,
+    )
+    other_patient = User(
+        email="share-other@example.test",
+        hashed_password="unused",
+        full_name="Other Patient",
+        role=UserRole.PATIENT,
+    )
+    db_session.add_all([owner, other_patient])
+    await db_session.commit()
+    await db_session.refresh(owner)
+    await db_session.refresh(other_patient)
+    owner_headers = {"Authorization": f"Bearer {create_access_token(owner.id)}"}
+    other_headers = {
+        "Authorization": f"Bearer {create_access_token(other_patient.id)}"
+    }
+
+    uploaded = await client.post(
+        "/api/v1/medical-locker/documents",
+        headers=owner_headers,
+        files={"file": ("share-report.pdf", b"%PDF-1.7\nshared", "application/pdf")},
+    )
+    document_id = uploaded.json()["id"]
+    created = await client.post(
+        f"/api/v1/medical-locker/documents/{document_id}/shares",
+        headers=owner_headers,
+        json={"recipient": "Dr. Example", "expires_in_hours": 1},
+    )
+    assert created.status_code == 201
+    share = created.json()
+    token = share["token"]
+    stored_share = await db_session.get(MedicalDocumentShare, share["id"])
+    assert stored_share.token_hash != token
+    assert len(stored_share.token_hash) == 64
+
+    denied_create = await client.post(
+        f"/api/v1/medical-locker/documents/{document_id}/shares",
+        headers=other_headers,
+        json={},
+    )
+    assert denied_create.status_code == 404
+
+    access = await client.post(
+        "/api/v1/medical-locker/shared/access",
+        json={"token": token},
+    )
+    assert access.status_code == 200
+    assert access.content == b"%PDF-1.7\nshared"
+    assert access.headers["cache-control"] == "private, no-store"
+    assert access.headers["referrer-policy"] == "no-referrer"
+
+    activity = await client.get(
+        f"/api/v1/medical-locker/documents/{document_id}/shares",
+        headers=owner_headers,
+    )
+    assert activity.status_code == 200
+    assert activity.json()[0]["access_count"] == 1
+    assert "token" not in activity.json()[0]
+
+    revoked = await client.delete(
+        f"/api/v1/medical-locker/documents/{document_id}/shares/{share['id']}",
+        headers=owner_headers,
+    )
+    assert revoked.status_code == 204
+    after_revoke = await client.post(
+        "/api/v1/medical-locker/shared/access",
+        json={"token": token},
+    )
+    assert after_revoke.status_code == 404
+
+    expiring = await client.post(
+        f"/api/v1/medical-locker/documents/{document_id}/shares",
+        headers=owner_headers,
+        json={"expires_in_hours": 1},
+    )
+    expiring_share = await db_session.get(
+        MedicalDocumentShare, expiring.json()["id"]
+    )
+    expiring_share.expires_at = utc_now() - timedelta(seconds=1)
+    await db_session.commit()
+    expired_access = await client.post(
+        "/api/v1/medical-locker/shared/access",
+        json={"token": expiring.json()["token"]},
+    )
+    assert expired_access.status_code == 404

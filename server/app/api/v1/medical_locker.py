@@ -2,22 +2,32 @@ import asyncio
 import base64
 import hashlib
 import logging
+import secrets
 import uuid
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote
 
 from cryptography.fernet import Fernet, InvalidToken
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import RoleChecker
 from app.core.config import settings
+from app.core.rate_limit import limiter
+from app.core.time import utc_now
 from app.db.session import get_db
-from app.models.medical_record import HealthDocument
+from app.models.medical_record import HealthDocument, MedicalDocumentShare
 from app.models.user import User, UserRole
-from app.schemas.health_document import HealthDocumentResponse, HealthDocumentUpdate
+from app.schemas.health_document import (
+    HealthDocumentResponse,
+    HealthDocumentUpdate,
+    MedicalDocumentShareAccess,
+    MedicalDocumentShareCreate,
+    MedicalDocumentShareCreated,
+    MedicalDocumentShareResponse,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -31,6 +41,31 @@ ALLOWED_FORMATS = {
     ".jpeg": ("image/jpeg", b"\xff\xd8\xff"),
     ".png": ("image/png", b"\x89PNG\r\n\x1a\n"),
 }
+
+
+def _as_utc(value: datetime) -> datetime:
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
+def _share_response(share: MedicalDocumentShare) -> dict:
+    if share.revoked_at is not None:
+        share_status = "revoked"
+    elif _as_utc(share.expires_at) <= utc_now():
+        share_status = "expired"
+    else:
+        share_status = "active"
+    return {
+        "id": share.id,
+        "recipient": share.recipient,
+        "status": share_status,
+        "expires_at": share.expires_at,
+        "revoked_at": share.revoked_at,
+        "access_count": share.access_count,
+        "last_accessed_at": share.last_accessed_at,
+        "created_at": share.created_at,
+    }
 
 
 def _cipher() -> Fernet:
@@ -140,6 +175,152 @@ async def upload_document(
             logger.exception("Unable to remove an unregistered locker upload.")
         raise
     return document
+
+
+@router.post(
+    "/documents/{document_id}/shares",
+    response_model=MedicalDocumentShareCreated,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_document_share(
+    document_id: str,
+    share_in: MedicalDocumentShareCreate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(allow_patient),
+):
+    document = await db.scalar(
+        select(HealthDocument).where(
+            HealthDocument.id == document_id,
+            HealthDocument.patient_id == current_user.id,
+        )
+    )
+    if document is None:
+        raise HTTPException(status_code=404, detail="Document not found.")
+
+    token = secrets.token_urlsafe(32)
+    share = MedicalDocumentShare(
+        id=str(uuid.uuid4()),
+        document_id=document.id,
+        patient_id=current_user.id,
+        recipient=share_in.recipient.strip() if share_in.recipient else None,
+        token_hash=hashlib.sha256(token.encode("utf-8")).hexdigest(),
+        expires_at=utc_now() + timedelta(hours=share_in.expires_in_hours),
+    )
+    db.add(share)
+    await db.commit()
+    await db.refresh(share)
+    return {
+        **_share_response(share),
+        "token": token,
+    }
+
+
+@router.get(
+    "/documents/{document_id}/shares",
+    response_model=list[MedicalDocumentShareResponse],
+)
+async def list_document_shares(
+    document_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(allow_patient),
+):
+    document = await db.scalar(
+        select(HealthDocument.id).where(
+            HealthDocument.id == document_id,
+            HealthDocument.patient_id == current_user.id,
+        )
+    )
+    if document is None:
+        raise HTTPException(status_code=404, detail="Document not found.")
+    result = await db.execute(
+        select(MedicalDocumentShare)
+        .where(
+            MedicalDocumentShare.document_id == document_id,
+            MedicalDocumentShare.patient_id == current_user.id,
+        )
+        .order_by(MedicalDocumentShare.created_at.desc())
+    )
+    return [_share_response(share) for share in result.scalars().all()]
+
+
+@router.delete(
+    "/documents/{document_id}/shares/{share_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def revoke_document_share(
+    document_id: str,
+    share_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(allow_patient),
+):
+    share = await db.scalar(
+        select(MedicalDocumentShare).where(
+            MedicalDocumentShare.id == share_id,
+            MedicalDocumentShare.document_id == document_id,
+            MedicalDocumentShare.patient_id == current_user.id,
+        )
+    )
+    if share is None:
+        raise HTTPException(status_code=404, detail="Share link not found.")
+    if share.revoked_at is None:
+        share.revoked_at = utc_now()
+        await db.commit()
+
+
+@router.post("/shared/access")
+@limiter.limit("30/minute")
+async def access_shared_document(
+    request: Request,
+    access_in: MedicalDocumentShareAccess,
+    db: AsyncSession = Depends(get_db),
+):
+    token_hash = hashlib.sha256(access_in.token.encode("utf-8")).hexdigest()
+    share = await db.scalar(
+        select(MedicalDocumentShare).where(
+            MedicalDocumentShare.token_hash == token_hash
+        )
+    )
+    now = utc_now()
+    if (
+        share is None
+        or share.revoked_at is not None
+        or _as_utc(share.expires_at) <= now
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="This shared document is unavailable or has expired.",
+        )
+
+    document = await db.get(HealthDocument, share.document_id)
+    if document is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="This shared document is unavailable or has expired.",
+        )
+    try:
+        content = await _read_decrypted(STORAGE_DIR / f"{document.storage_key}.enc")
+    except FileNotFoundError as exc:
+        logger.exception("Shared medical locker document content is missing.")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Document content is temporarily unavailable.",
+        ) from exc
+
+    share.access_count += 1
+    share.last_accessed_at = now
+    await db.commit()
+    return Response(
+        content=content,
+        media_type=document.content_type,
+        headers={
+            "Content-Disposition": (
+                f"inline; filename*=UTF-8''{quote(document.original_filename)}"
+            ),
+            "Cache-Control": "private, no-store",
+            "Referrer-Policy": "no-referrer",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 @router.get("/documents", response_model=list[HealthDocumentResponse])

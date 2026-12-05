@@ -71,3 +71,31 @@ class HealthDocument(Base):
     updated_at = Column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
 
     patient = relationship("User", foreign_keys=[patient_id], backref="health_documents")
+
+
+class MedicalDocumentShare(Base):
+    __tablename__ = "medical_document_shares"
+
+    id = Column(String(36), primary_key=True, index=True)
+    document_id = Column(
+        String(36),
+        ForeignKey("health_documents.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    patient_id = Column(
+        Integer,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    recipient = Column(String(200), nullable=True)
+    token_hash = Column(String(64), nullable=False, unique=True, index=True)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    revoked_at = Column(DateTime(timezone=True), nullable=True)
+    access_count = Column(Integer, nullable=False, default=0)
+    last_accessed_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+    document = relationship("HealthDocument", foreign_keys=[document_id])
+    patient = relationship("User", foreign_keys=[patient_id])
