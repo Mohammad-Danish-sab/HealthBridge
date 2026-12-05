@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import hashlib
+import hmac
 import logging
 import secrets
 import uuid
@@ -11,6 +12,7 @@ from urllib.parse import quote
 from cryptography.fernet import Fernet, InvalidToken
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile, status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import RoleChecker
@@ -104,6 +106,36 @@ def _safe_filename(filename: str) -> str:
     return filename.replace("\\", "/").rsplit("/", 1)[-1][:255]
 
 
+def _content_fingerprint(patient_id: int, content: bytes) -> str:
+    key = (
+        settings.MEDICAL_STORAGE_ENCRYPTION_KEY or settings.SECRET_KEY
+    ).encode("utf-8")
+    patient_scope = patient_id.to_bytes(8, byteorder="big", signed=False)
+    return hmac.new(key, patient_scope + content, hashlib.sha256).hexdigest()
+
+
+def _infer_category(filename: str, requested_category: str) -> str:
+    if requested_category.strip().lower() != "other":
+        return requested_category.strip()
+    normalized_name = filename.lower().replace("-", " ")
+    if any(term in normalized_name for term in ("lab", "blood", "urine", "test result")):
+        return "Lab report"
+    if any(term in normalized_name for term in ("prescription", "rx")):
+        return "Prescription"
+    if any(
+        term in normalized_name
+        for term in ("x ray", "xray", "mri", "ct scan", "ultrasound", "imaging")
+    ):
+        return "Imaging"
+    if any(term in normalized_name for term in ("discharge", "hospital summary")):
+        return "Discharge summary"
+    if any(term in normalized_name for term in ("vaccination", "vaccine", "immunization")):
+        return "Vaccination"
+    if "insurance" in normalized_name:
+        return "Insurance"
+    return requested_category.strip() or "Other"
+
+
 def _validate_document(filename: str, content_type: str, content: bytes) -> str:
     safe_name = _safe_filename(filename)
     extension = Path(safe_name).suffix.lower()
@@ -145,6 +177,13 @@ async def _read_decrypted(path: Path) -> bytes:
         ) from exc
 
 
+async def _remove_unregistered_file(path: Path) -> None:
+    try:
+        await asyncio.to_thread(path.unlink, missing_ok=True)
+    except OSError:
+        logger.exception("Unable to remove an unregistered locker upload.")
+
+
 @router.post(
     "/documents",
     response_model=HealthDocumentResponse,
@@ -165,6 +204,18 @@ async def upload_document(
     filename = _safe_filename(file.filename or "")
     content = await file.read(MAX_UPLOAD_BYTES + 1)
     filename = _validate_document(filename, file.content_type or "", content)
+    fingerprint = _content_fingerprint(current_user.id, content)
+    duplicate_id = await db.scalar(
+        select(HealthDocument.id).where(
+            HealthDocument.patient_id == current_user.id,
+            HealthDocument.content_fingerprint == fingerprint,
+        )
+    )
+    if duplicate_id is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This file is already stored in your medical locker.",
+        )
     parsed_tags = [tag.strip()[:50] for tag in tags.split(",") if tag.strip()][:30]
     document_id = str(uuid.uuid4())
     storage_key = str(uuid.uuid4())
@@ -177,9 +228,10 @@ async def upload_document(
         name=filename,
         original_filename=filename,
         storage_key=storage_key,
+        content_fingerprint=fingerprint,
         content_type=ALLOWED_FORMATS[Path(filename).suffix.lower()][0],
         size_bytes=len(content),
-        category=category.strip() or "Other",
+        category=_infer_category(filename, category),
         folder=folder.strip().strip("/"),
         description=description,
         tags=parsed_tags,
@@ -199,12 +251,24 @@ async def upload_document(
     try:
         await db.commit()
         await db.refresh(document)
+    except IntegrityError as exc:
+        await db.rollback()
+        await _remove_unregistered_file(storage_path)
+        duplicate_id = await db.scalar(
+            select(HealthDocument.id).where(
+                HealthDocument.patient_id == current_user.id,
+                HealthDocument.content_fingerprint == fingerprint,
+            )
+        )
+        if duplicate_id is not None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="This file is already stored in your medical locker.",
+            ) from exc
+        raise
     except Exception:
         await db.rollback()
-        try:
-            await asyncio.to_thread(storage_path.unlink, missing_ok=True)
-        except OSError:
-            logger.exception("Unable to remove an unregistered locker upload.")
+        await _remove_unregistered_file(storage_path)
         raise
     return document
 

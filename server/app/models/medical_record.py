@@ -1,6 +1,6 @@
 import enum
 from datetime import datetime, date
-from sqlalchemy import Column, String, Integer, Float, ForeignKey, Date, DateTime, Text, Enum, JSON
+from sqlalchemy import Column, String, Integer, Float, ForeignKey, Date, DateTime, Text, Enum, JSON, UniqueConstraint
 from sqlalchemy.orm import relationship
 from app.models.user import Base
 from app.core.time import utc_now
@@ -52,12 +52,20 @@ class LabReport(Base):
 
 class HealthDocument(Base):
     __tablename__ = "health_documents"
+    __table_args__ = (
+        UniqueConstraint(
+            "patient_id",
+            "content_fingerprint",
+            name="uq_health_documents_patient_fingerprint",
+        ),
+    )
 
     id = Column(String(36), primary_key=True, index=True)
     patient_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     name = Column(String(255), nullable=False)
     original_filename = Column(String(255), nullable=False)
     storage_key = Column(String(36), unique=True, nullable=False)
+    content_fingerprint = Column(String(64), nullable=True)
     content_type = Column(String(100), nullable=False)
     size_bytes = Column(Integer, nullable=False)
     category = Column(String(50), nullable=False, default="Other")

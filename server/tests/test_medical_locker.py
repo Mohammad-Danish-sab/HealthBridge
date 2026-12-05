@@ -127,7 +127,7 @@ async def test_patient_can_manage_private_encrypted_locker_document(
 
 
 @pytest.mark.asyncio
-async def test_locker_rejects_mismatched_and_unsupported_uploads(
+async def test_locker_rejects_invalid_and_duplicate_uploads(
     client, db_session, tmp_path, monkeypatch
 ):
     from app.api.v1 import medical_locker
@@ -153,12 +153,60 @@ async def test_locker_rejects_mismatched_and_unsupported_uploads(
         headers=headers,
         files={"file": ("report.docx", b"not supported", "application/octet-stream")},
     )
+    first_upload = await client.post(
+        "/api/v1/medical-locker/documents",
+        headers=headers,
+        files={
+            "file": (
+                "annual-blood-test.pdf",
+                b"%PDF-1.7\nprivate report",
+                "application/pdf",
+            )
+        },
+    )
+    duplicate = await client.post(
+        "/api/v1/medical-locker/documents",
+        headers=headers,
+        files={
+            "file": (
+                "a-copy-with-another-name.pdf",
+                b"%PDF-1.7\nprivate report",
+                "application/pdf",
+            )
+        },
+    )
+    other_patient = User(
+        email="locker-duplicate-other@example.test",
+        hashed_password="unused",
+        full_name="Other Patient",
+        role=UserRole.PATIENT,
+    )
+    db_session.add(other_patient)
+    await db_session.commit()
+    await db_session.refresh(other_patient)
+    other_upload = await client.post(
+        "/api/v1/medical-locker/documents",
+        headers={
+            "Authorization": f"Bearer {create_access_token(other_patient.id)}"
+        },
+        files={
+            "file": (
+                "annual-blood-test.pdf",
+                b"%PDF-1.7\nprivate report",
+                "application/pdf",
+            )
+        },
+    )
     unauthorized = await client.get("/api/v1/medical-locker/documents")
 
     assert disguised_pdf.status_code == 415
     assert unsupported.status_code == 415
+    assert first_upload.status_code == 201
+    assert first_upload.json()["category"] == "Lab report"
+    assert duplicate.status_code == 409
+    assert other_upload.status_code == 201
     assert unauthorized.status_code == 401
-    assert list(tmp_path.iterdir()) == []
+    assert len(list(tmp_path.iterdir())) == 2
 
 
 @pytest.mark.asyncio
