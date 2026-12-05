@@ -99,3 +99,22 @@ class MedicalDocumentShare(Base):
 
     document = relationship("HealthDocument", foreign_keys=[document_id])
     patient = relationship("User", foreign_keys=[patient_id])
+
+
+class HealthDocumentEvent(Base):
+    __tablename__ = "health_document_events"
+
+    id = Column(Integer, primary_key=True, index=True)
+    patient_id = Column(
+        Integer,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    document_id = Column(String(36), nullable=True, index=True)
+    document_name = Column(String(255), nullable=False)
+    event_type = Column(String(30), nullable=False)
+    summary = Column(String(255), nullable=False)
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+    patient = relationship("User", foreign_keys=[patient_id])

@@ -6,6 +6,13 @@ export const medicalLockerService = {
     return response.data;
   },
 
+  getActivity: async (limit = 50) => {
+    const response = await api.get("/medical-locker/activity", {
+      params: { limit },
+    });
+    return response.data;
+  },
+
   uploadDocument: async (formData) => {
     const response = await api.post("/medical-locker/documents", formData, {
       headers: { "Content-Type": "multipart/form-data" },

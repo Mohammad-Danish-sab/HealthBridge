@@ -18,11 +18,16 @@ from app.core.config import settings
 from app.core.rate_limit import limiter
 from app.core.time import utc_now
 from app.db.session import get_db
-from app.models.medical_record import HealthDocument, MedicalDocumentShare
+from app.models.medical_record import (
+    HealthDocument,
+    HealthDocumentEvent,
+    MedicalDocumentShare,
+)
 from app.models.user import User, UserRole
 from app.schemas.health_document import (
     HealthDocumentResponse,
     HealthDocumentUpdate,
+    HealthDocumentEventResponse,
     MedicalDocumentShareAccess,
     MedicalDocumentShareCreate,
     MedicalDocumentShareCreated,
@@ -66,6 +71,25 @@ def _share_response(share: MedicalDocumentShare) -> dict:
         "last_accessed_at": share.last_accessed_at,
         "created_at": share.created_at,
     }
+
+
+def _record_document_event(
+    db: AsyncSession,
+    patient_id: int,
+    document_id: str | None,
+    document_name: str,
+    event_type: str,
+    summary: str,
+) -> None:
+    db.add(
+        HealthDocumentEvent(
+            patient_id=patient_id,
+            document_id=document_id,
+            document_name=document_name,
+            event_type=event_type,
+            summary=summary,
+        )
+    )
 
 
 def _cipher() -> Fernet:
@@ -164,6 +188,14 @@ async def upload_document(
         document_date=document_date,
     )
     db.add(document)
+    _record_document_event(
+        db,
+        current_user.id,
+        document.id,
+        document.name,
+        "uploaded",
+        "Document uploaded to your medical locker.",
+    )
     try:
         await db.commit()
         await db.refresh(document)
@@ -207,6 +239,14 @@ async def create_document_share(
         expires_at=utc_now() + timedelta(hours=share_in.expires_in_hours),
     )
     db.add(share)
+    _record_document_event(
+        db,
+        current_user.id,
+        document.id,
+        document.name,
+        "shared",
+        "A temporary read-only share link was created.",
+    )
     await db.commit()
     await db.refresh(share)
     return {
@@ -263,7 +303,17 @@ async def revoke_document_share(
     if share is None:
         raise HTTPException(status_code=404, detail="Share link not found.")
     if share.revoked_at is None:
+        document = await db.get(HealthDocument, share.document_id)
         share.revoked_at = utc_now()
+        if document is not None:
+            _record_document_event(
+                db,
+                current_user.id,
+                document.id,
+                document.name,
+                "share_revoked",
+                "A temporary share link was revoked.",
+            )
         await db.commit()
 
 
@@ -308,6 +358,14 @@ async def access_shared_document(
 
     share.access_count += 1
     share.last_accessed_at = now
+    _record_document_event(
+        db,
+        share.patient_id,
+        document.id,
+        document.name,
+        "share_accessed",
+        "A temporary share link was accessed.",
+    )
     await db.commit()
     return Response(
         content=content,
@@ -351,6 +409,21 @@ async def list_documents(
     return result.scalars().all()
 
 
+@router.get("/activity", response_model=list[HealthDocumentEventResponse])
+async def list_document_activity(
+    limit: int = Query(default=50, ge=1, le=100),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(allow_patient),
+):
+    result = await db.execute(
+        select(HealthDocumentEvent)
+        .where(HealthDocumentEvent.patient_id == current_user.id)
+        .order_by(HealthDocumentEvent.created_at.desc())
+        .limit(limit)
+    )
+    return result.scalars().all()
+
+
 @router.patch("/documents/{document_id}", response_model=HealthDocumentResponse)
 async def update_document(
     document_id: str,
@@ -366,8 +439,18 @@ async def update_document(
     )
     if document is None:
         raise HTTPException(status_code=404, detail="Document not found.")
-    for field, value in document_in.model_dump(exclude_unset=True).items():
+    updates = document_in.model_dump(exclude_unset=True)
+    for field, value in updates.items():
         setattr(document, field, value)
+    if updates:
+        _record_document_event(
+            db,
+            current_user.id,
+            document.id,
+            document.name,
+            "updated",
+            f"Document details updated: {', '.join(sorted(updates))}.",
+        )
     await db.commit()
     await db.refresh(document)
     return document
@@ -397,6 +480,15 @@ async def get_document_content(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Document content is temporarily unavailable.",
         ) from exc
+    _record_document_event(
+        db,
+        current_user.id,
+        document.id,
+        document.name,
+        "downloaded" if download else "previewed",
+        "Document downloaded." if download else "Document previewed.",
+    )
+    await db.commit()
     disposition = "attachment" if download else "inline"
     encoded_filename = quote(document.original_filename)
     return Response(
@@ -425,6 +517,14 @@ async def delete_document(
     if document is None:
         raise HTTPException(status_code=404, detail="Document not found.")
     storage_path = STORAGE_DIR / f"{document.storage_key}.enc"
+    _record_document_event(
+        db,
+        current_user.id,
+        document.id,
+        document.name,
+        "deleted",
+        "Document deleted from your medical locker.",
+    )
     await db.delete(document)
     await db.commit()
     try:

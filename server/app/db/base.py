@@ -9,6 +9,7 @@ from app.models.medical_record import (
     LabReport,
     HealthDocument,
     MedicalDocumentShare,
+    HealthDocumentEvent,
 )
 from app.models.pharmacy import (
     Medicine,

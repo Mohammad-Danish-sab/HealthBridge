@@ -85,6 +85,7 @@ const ShareQr = ({ value }) => {
 
 const MedicalLocker = () => {
   const [documents, setDocuments] = useState([]);
+  const [activity, setActivity] = useState([]);
   const [healthProfile, setHealthProfile] = useState(null);
   const [profileForm, setProfileForm] = useState(emptyProfile);
   const [profileFormOpen, setProfileFormOpen] = useState(false);
@@ -133,6 +134,17 @@ const MedicalLocker = () => {
     }
   }, []);
 
+  const loadActivity = useCallback(async () => {
+    try {
+      setActivity(await medicalLockerService.getActivity(20));
+    } catch (loadError) {
+      setError(
+        loadError.response?.data?.detail ||
+          "Recent medical locker activity could not be loaded.",
+      );
+    }
+  }, []);
+
   const loadHealthProfile = useCallback(async () => {
     setProfileError("");
     try {
@@ -153,8 +165,9 @@ const MedicalLocker = () => {
 
   useEffect(() => {
     loadDocuments();
+    loadActivity();
     loadHealthProfile();
-  }, [loadDocuments, loadHealthProfile]);
+  }, [loadActivity, loadDocuments, loadHealthProfile]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -325,7 +338,7 @@ const MedicalLocker = () => {
         setNotice("Your document was added to the locker.");
       }
       closeForm();
-      await loadDocuments();
+      await Promise.all([loadDocuments(), loadActivity()]);
     } catch (saveError) {
       setError(
         saveError.response?.data?.detail ||
@@ -343,6 +356,7 @@ const MedicalLocker = () => {
       const blob = await medicalLockerService.getDocumentContent(document.id);
       setPreviewUrl(URL.createObjectURL(blob));
       setPreview(document);
+      loadActivity();
     } catch (previewError) {
       setError(
         previewError.response?.data?.detail ||
@@ -370,6 +384,7 @@ const MedicalLocker = () => {
       link.download = document.original_filename;
       link.click();
       URL.revokeObjectURL(url);
+      loadActivity();
     } catch (downloadError) {
       setError(
         downloadError.response?.data?.detail ||
@@ -387,7 +402,7 @@ const MedicalLocker = () => {
     try {
       await medicalLockerService.deleteDocument(document.id);
       setNotice("Document deleted from your locker.");
-      await loadDocuments();
+      await Promise.all([loadDocuments(), loadActivity()]);
     } catch (deleteError) {
       setError(
         deleteError.response?.data?.detail ||
@@ -439,6 +454,7 @@ const MedicalLocker = () => {
       );
       setShareId(created.id);
       setShares(await medicalLockerService.getShares(shareFor.id));
+      loadActivity();
     } catch (createError) {
       setShareError(
         createError.response?.data?.detail ||
@@ -455,6 +471,7 @@ const MedicalLocker = () => {
     try {
       await medicalLockerService.revokeShare(shareFor.id, share.id);
       setShares(await medicalLockerService.getShares(shareFor.id));
+      loadActivity();
       if (share.id === shareId) {
         setShareUrl("");
         setShareId("");
@@ -817,6 +834,42 @@ const MedicalLocker = () => {
           </div>
         )}
       </div>
+
+      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <div>
+            <h2 className="font-bold text-slate-900">Recent activity</h2>
+            <p className="mt-1 text-xs text-slate-500">
+              Uploads, document access, and sharing changes
+            </p>
+          </div>
+          <Clock3 className="h-5 w-5 text-slate-400" />
+        </div>
+        {activity.length === 0 ? (
+          <p className="rounded-lg bg-slate-50 p-4 text-sm text-slate-500">
+            Your locker activity will appear here.
+          </p>
+        ) : (
+          <ol className="divide-y divide-slate-100">
+            {activity.slice(0, 6).map((event) => (
+              <li
+                key={event.id}
+                className="flex flex-col justify-between gap-1 py-3 sm:flex-row sm:items-center"
+              >
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-semibold text-slate-800">
+                    {event.document_name}
+                  </p>
+                  <p className="text-xs text-slate-500">{event.summary}</p>
+                </div>
+                <time className="shrink-0 text-xs text-slate-400">
+                  {displayDate(event.created_at)}
+                </time>
+              </li>
+            ))}
+          </ol>
+        )}
+      </section>
 
       {uploadOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/60 p-4">

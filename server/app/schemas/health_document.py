@@ -56,3 +56,12 @@ class MedicalDocumentShareCreated(MedicalDocumentShareResponse):
 
 class MedicalDocumentShareAccess(BaseModel):
     token: str = Field(min_length=32, max_length=128)
+
+
+class HealthDocumentEventResponse(BaseModel):
+    id: int
+    document_id: Optional[str] = None
+    document_name: str
+    event_type: str
+    summary: str
+    created_at: datetime

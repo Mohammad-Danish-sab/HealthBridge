@@ -115,6 +115,15 @@ async def test_patient_can_manage_private_encrypted_locker_document(
     )
     assert deleted.status_code == 204
     assert not encrypted_path.exists()
+    activity = await client.get(
+        "/api/v1/medical-locker/activity",
+        headers=patient_headers,
+    )
+    assert activity.status_code == 200
+    event_types = [event["event_type"] for event in activity.json()]
+    assert {"uploaded", "previewed", "downloaded", "updated", "deleted"} <= set(
+        event_types
+    )
 
 
 @pytest.mark.asyncio
@@ -227,6 +236,13 @@ async def test_patient_can_issue_expiring_revocable_read_only_share(
         headers=owner_headers,
     )
     assert revoked.status_code == 204
+    history = await client.get(
+        "/api/v1/medical-locker/activity",
+        headers=owner_headers,
+    )
+    assert {"shared", "share_accessed", "share_revoked"} <= {
+        event["event_type"] for event in history.json()
+    }
     after_revoke = await client.post(
         "/api/v1/medical-locker/shared/access",
         json={"token": token},
