@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     API_V1_STR: str = "/api/v1"
     ENVIRONMENT: Literal["development", "test", "staging", "production"] = "development"
     SECRET_KEY: str = "CHANGE_THIS_IN_PRODUCTION_SECRET_KEY_MIN_32_CHARS"
+    MEDICAL_STORAGE_ENCRYPTION_KEY: str | None = None
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 8
     RATE_LIMIT_STORAGE_URI: str = "memory://"
 
@@ -72,6 +73,15 @@ class Settings(BaseSettings):
         ):
             raise ValueError(
                 "Production CORS origins must be explicit HTTPS origins."
+            )
+        if (
+            self.MEDICAL_STORAGE_ENCRYPTION_KEY is None
+            or len(self.MEDICAL_STORAGE_ENCRYPTION_KEY) < 32
+            or self.MEDICAL_STORAGE_ENCRYPTION_KEY == self.SECRET_KEY
+        ):
+            raise ValueError(
+                "Production must configure a separate medical storage encryption "
+                "key with at least 32 characters."
             )
         return self
 

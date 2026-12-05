@@ -2,7 +2,12 @@ from app.models.user import Base
 from app.models.user import User
 from app.models.doctor import DoctorProfile, DoctorAvailability
 from app.models.appointment import Appointment
-from app.models.medical_record import Prescription, PrescriptionItem, LabReport
+from app.models.medical_record import (
+    Prescription,
+    PrescriptionItem,
+    LabReport,
+    HealthDocument,
+)
 from app.models.pharmacy import (
     Medicine,
     MedicineBatch,

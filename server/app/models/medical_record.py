@@ -1,6 +1,6 @@
 import enum
 from datetime import datetime, date
-from sqlalchemy import Column, String, Integer, Float, ForeignKey, Date, DateTime, Text, Enum
+from sqlalchemy import Column, String, Integer, Float, ForeignKey, Date, DateTime, Text, Enum, JSON
 from sqlalchemy.orm import relationship
 from app.models.user import Base
 from app.core.time import utc_now
@@ -48,3 +48,26 @@ class LabReport(Base):
 
     patient = relationship("User", foreign_keys=[patient_id], backref="patient_lab_reports")
     doctor = relationship("DoctorProfile", foreign_keys=[doctor_id], backref="doctor_lab_reports")
+
+
+class HealthDocument(Base):
+    __tablename__ = "health_documents"
+
+    id = Column(String(36), primary_key=True, index=True)
+    patient_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    name = Column(String(255), nullable=False)
+    original_filename = Column(String(255), nullable=False)
+    storage_key = Column(String(36), unique=True, nullable=False)
+    content_type = Column(String(100), nullable=False)
+    size_bytes = Column(Integer, nullable=False)
+    category = Column(String(50), nullable=False, default="Other")
+    folder = Column(String(500), nullable=False, default="")
+    description = Column(Text, nullable=True)
+    tags = Column(JSON, nullable=False, default=list)
+    doctor = Column(String(200), nullable=True)
+    facility = Column(String(200), nullable=True)
+    document_date = Column(Date, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+
+    patient = relationship("User", foreign_keys=[patient_id], backref="health_documents")

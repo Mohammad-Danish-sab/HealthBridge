@@ -112,6 +112,7 @@ def test_production_settings_accept_explicit_secure_configuration():
     settings = Settings(
         ENVIRONMENT="production",
         SECRET_KEY="x" * 48,
+        MEDICAL_STORAGE_ENCRYPTION_KEY="y" * 48,
         DATABASE_URL="postgresql://user:password@db.example.com/healthbridge",
         RATE_LIMIT_STORAGE_URI="rediss://cache.example.com:6379/0",
         BACKEND_CORS_ORIGINS=["https://healthbridge.example.com"],
@@ -119,6 +120,18 @@ def test_production_settings_accept_explicit_secure_configuration():
     )
 
     assert settings.ENVIRONMENT == "production"
+
+
+def test_production_settings_require_separate_medical_storage_encryption_key():
+    with pytest.raises(ValueError, match="medical storage encryption key"):
+        Settings(
+            ENVIRONMENT="production",
+            SECRET_KEY="x" * 48,
+            DATABASE_URL="postgresql://user:password@db.example.com/healthbridge",
+            RATE_LIMIT_STORAGE_URI="rediss://cache.example.com:6379/0",
+            BACKEND_CORS_ORIGINS=["https://healthbridge.example.com"],
+            _env_file=None,
+        )
 
 
 def test_production_settings_reject_non_https_cors_origins():
