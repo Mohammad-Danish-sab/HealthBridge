@@ -21,6 +21,7 @@ import PatientDashboard from "./pages/PatientDashboard";
 import PatientAppointments from "./pages/PatientAppointments";
 import DoctorSearch from "./pages/DoctorSearch";
 import MedicalRecords from "./pages/MedicalRecords";
+import MedicalLocker from "./pages/MedicalLocker";
 import PharmacyCatalog from "./pages/PharmacyCatalog";
 import AIAssistant from "./pages/AIAssistant";
 
@@ -110,6 +111,7 @@ const AppFrame = () => {
                 <Route path="/doctors" element={<DoctorSearch />} />
                 <Route path="/appointments" element={<PatientAppointments />} />
                 <Route path="/medical-records" element={<MedicalRecords />} />
+                <Route path="/medical-locker" element={<MedicalLocker />} />
                 <Route path="/prescriptions" element={<MedicalRecords />} />
                 <Route path="/pharmacy" element={<PharmacyCatalog />} />
                 <Route path="/ai-assistant" element={<AIAssistant />} />
