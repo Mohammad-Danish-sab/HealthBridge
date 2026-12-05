@@ -1,15 +1,19 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useMemo } from "react";
+import { Link } from "react-router-dom";
 import { recordService } from "../services/recordService";
 import { aiService } from "../services/aiService";
+import { medicalLockerService } from "../services/medicalLockerService";
 import { useAuth } from "../context/AuthContext";
-import { FileText, Pill, Activity, Calendar, Download, Bot } from "lucide-react";
+import { FileText, Pill, Activity, Calendar, Download, Bot, ArrowUpRight } from "lucide-react";
 
-const MedicalRecords = () => {
+const MedicalRecords = ({ initialTab = "timeline" }) => {
   const { user } = useAuth();
   const [prescriptions, setPrescriptions] = useState([]);
   const [labReports, setLabReports] = useState([]);
-  const [activeTab, setActiveTab] = useState("prescriptions");
+  const [lockerDocuments, setLockerDocuments] = useState([]);
+  const [activeTab, setActiveTab] = useState(initialTab);
   const [loading, setLoading] = useState(true);
+  const [recordsError, setRecordsError] = useState("");
   const [explainingId, setExplainingId] = useState(null);
   const [explanation, setExplanation] = useState(null);
   const [summarizingHistory, setSummarizingHistory] = useState(false);
@@ -49,15 +53,26 @@ const MedicalRecords = () => {
   const fetchRecords = useCallback(async () => {
     if (!user) return;
     setLoading(true);
+    setRecordsError("");
     try {
-      const [rxData, labData] = await Promise.all([
+      const results = await Promise.allSettled([
         recordService.getPatientPrescriptions(user.id),
         recordService.getPatientLabReports(user.id),
+        medicalLockerService.getDocuments(),
       ]);
-      setPrescriptions(rxData);
-      setLabReports(labData);
-    } catch (error) {
-      console.error("Failed to fetch EMR timeline:", error);
+      setPrescriptions(results[0].status === "fulfilled" ? results[0].value : []);
+      setLabReports(results[1].status === "fulfilled" ? results[1].value : []);
+      setLockerDocuments(results[2].status === "fulfilled" ? results[2].value : []);
+      const failedSections = results.flatMap((result, index) =>
+        result.status === "rejected"
+          ? [["prescriptions", "lab reports", "locker documents"][index]]
+          : [],
+      );
+      if (failedSections.length > 0) {
+        setRecordsError(
+          `Some timeline records could not be loaded: ${failedSections.join(", ")}.`,
+        );
+      }
     } finally {
       setLoading(false);
     }
@@ -66,6 +81,44 @@ const MedicalRecords = () => {
   useEffect(() => {
     fetchRecords();
   }, [fetchRecords]);
+
+  const timelineEvents = useMemo(
+    () =>
+      [
+        ...prescriptions.map((prescription) => ({
+          id: `prescription-${prescription.id}`,
+          date: prescription.created_at,
+          type: "Prescription",
+          title: prescription.diagnosis,
+          detail: `Dr. ${prescription.doctor.user.full_name} · ${prescription.items.length} medicines`,
+          icon: Pill,
+          color: "text-emerald-700 bg-emerald-50",
+        })),
+        ...labReports.map((report) => ({
+          id: `lab-${report.id}`,
+          date: report.test_date,
+          type: "Lab report",
+          title: report.test_name,
+          detail: report.summary || "Test report added to your medical history.",
+          icon: Activity,
+          color: "text-sky-700 bg-sky-50",
+        })),
+        ...lockerDocuments.map((document) => ({
+          id: `document-${document.id}`,
+          date: document.document_date || document.created_at,
+          type: document.category,
+          title: document.name,
+          detail:
+            [document.facility, document.doctor, document.description]
+              .filter(Boolean)
+              .join(" · ") || "Uploaded to your medical locker.",
+          icon: FileText,
+          color: "text-indigo-700 bg-indigo-50",
+          documentId: document.id,
+        })),
+      ].sort((first, second) => new Date(second.date) - new Date(first.date)),
+    [labReports, lockerDocuments, prescriptions],
+  );
 
   return (
     <div className="min-h-screen bg-gray-50 py-8 px-4 sm:px-6 lg:px-8">
@@ -87,6 +140,17 @@ const MedicalRecords = () => {
 
         {/* Tab Controls */}
         <div className="flex border-b border-gray-200 mb-8 bg-white rounded-t-xl px-4 pt-2">
+          <button
+            onClick={() => setActiveTab("timeline")}
+            className={`flex items-center gap-2 py-4 px-6 border-b-2 font-medium text-sm transition ${
+              activeTab === "timeline"
+                ? "border-indigo-600 text-indigo-600"
+                : "border-transparent text-gray-500 hover:text-gray-700"
+            }`}
+          >
+            <Calendar className="h-4 w-4" /> All activity (
+            {timelineEvents.length})
+          </button>
           <button
             onClick={() => setActiveTab("prescriptions")}
             className={`flex items-center gap-2 py-4 px-6 border-b-2 font-medium text-sm transition ${
@@ -110,6 +174,14 @@ const MedicalRecords = () => {
           </button>
         </div>
 
+        {recordsError && (
+          <div
+            role="alert"
+            className="mb-6 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"
+          >
+            {recordsError}
+          </div>
+        )}
         {aiError && (
           <div role="alert" className="mb-6 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
             {aiError}
@@ -173,6 +245,52 @@ const MedicalRecords = () => {
         {loading ? (
           <div className="text-center py-12">
             <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-indigo-600 mx-auto"></div>
+          </div>
+        ) : activeTab === "timeline" ? (
+          <div className="space-y-4">
+            {timelineEvents.length === 0 ? (
+              <div className="rounded-xl bg-white p-8 text-center text-gray-500 shadow-sm">
+                Your consultations, lab reports, prescriptions, and locker
+                uploads will appear here.
+              </div>
+            ) : (
+              <ol className="relative space-y-4 before:absolute before:bottom-4 before:left-5 before:top-4 before:w-px before:bg-indigo-100">
+                {timelineEvents.map((event) => {
+                  const EventIcon = event.icon;
+                  return (
+                    <li key={event.id} className="relative pl-14">
+                      <span className={`absolute left-0 top-3 grid h-10 w-10 place-items-center rounded-xl ${event.color}`}>
+                        <EventIcon className="h-4 w-4" />
+                      </span>
+                      <article className="rounded-xl border border-slate-100 bg-white p-4 shadow-sm">
+                        <div className="flex flex-col justify-between gap-1 sm:flex-row sm:items-start">
+                          <div>
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-600">
+                              {event.type}
+                            </span>
+                            <h3 className="mt-1 font-bold text-slate-900">
+                              {event.title}
+                            </h3>
+                          </div>
+                          <time className="shrink-0 text-xs text-slate-500">
+                            {new Date(event.date).toLocaleDateString()}
+                          </time>
+                        </div>
+                        <p className="mt-2 text-sm text-slate-600">{event.detail}</p>
+                        {event.documentId && (
+                          <Link
+                            to="/medical-locker"
+                            className="mt-3 inline-flex items-center gap-1 text-xs font-bold text-indigo-700 hover:text-indigo-900"
+                          >
+                            Open in locker <ArrowUpRight className="h-3 w-3" />
+                          </Link>
+                        )}
+                      </article>
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
           </div>
         ) : activeTab === "prescriptions" ? (
           <div className="space-y-6">

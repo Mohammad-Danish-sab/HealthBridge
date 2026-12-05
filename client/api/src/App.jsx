@@ -112,9 +112,17 @@ const AppFrame = () => {
                 <Route path="/dashboard" element={<PatientDashboard />} />
                 <Route path="/doctors" element={<DoctorSearch />} />
                 <Route path="/appointments" element={<PatientAppointments />} />
-                <Route path="/medical-records" element={<MedicalRecords />} />
+                <Route
+                  path="/medical-records"
+                  element={<MedicalRecords key="timeline" />}
+                />
                 <Route path="/medical-locker" element={<MedicalLocker />} />
-                <Route path="/prescriptions" element={<MedicalRecords />} />
+                <Route
+                  path="/prescriptions"
+                  element={
+                    <MedicalRecords key="prescriptions" initialTab="prescriptions" />
+                  }
+                />
                 <Route path="/pharmacy" element={<PharmacyCatalog />} />
                 <Route path="/ai-assistant" element={<AIAssistant />} />
                 <Route path="/support" element={<PatientComplaints />} />
