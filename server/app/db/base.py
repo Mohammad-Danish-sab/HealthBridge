@@ -1,5 +1,6 @@
 from app.models.user import Base
 from app.models.user import User
+from app.models.health_profile import HealthProfile
 from app.models.doctor import DoctorProfile, DoctorAvailability
 from app.models.appointment import Appointment
 from app.models.medical_record import (

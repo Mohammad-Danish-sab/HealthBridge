@@ -14,6 +14,8 @@ import {
   Upload,
   X,
 } from "lucide-react";
+import { BrowserQRCodeSvgWriter } from "@zxing/browser";
+import { healthProfileService } from "../services/healthProfileService";
 import { medicalLockerService } from "../services/medicalLockerService";
 
 const categories = [
@@ -42,8 +44,39 @@ const displayDate = (value) =>
     ? new Date(`${value.slice(0, 10)}T00:00:00`).toLocaleDateString()
     : "Date not added";
 
+const profileFields = [
+  "phone",
+  "date_of_birth",
+  "gender",
+  "blood_group",
+  "emergency_contact_name",
+  "emergency_contact_phone",
+  "allergies",
+  "conditions",
+  "medications",
+  "medical_history",
+  "family_history",
+];
+
+const emptyProfile = Object.fromEntries(profileFields.map((field) => [field, ""]));
+
+const HealthIdQr = ({ healthId }) => {
+  const image = useMemo(() => {
+    const svg = new BrowserQRCodeSvgWriter().write(healthId, 192, 192);
+    const markup = new XMLSerializer().serializeToString(svg);
+    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(markup)}`;
+  }, [healthId]);
+
+  return <img src={image} alt={`QR code for Health ID ${healthId}`} className="h-36 w-36" />;
+};
+
 const MedicalLocker = () => {
   const [documents, setDocuments] = useState([]);
+  const [healthProfile, setHealthProfile] = useState(null);
+  const [profileForm, setProfileForm] = useState(emptyProfile);
+  const [profileFormOpen, setProfileFormOpen] = useState(false);
+  const [profileError, setProfileError] = useState("");
+  const [profileSaving, setProfileSaving] = useState(false);
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("");
   const [folder, setFolder] = useState("");
@@ -76,9 +109,28 @@ const MedicalLocker = () => {
     }
   }, []);
 
+  const loadHealthProfile = useCallback(async () => {
+    setProfileError("");
+    try {
+      const profile = await healthProfileService.getMyProfile();
+      setHealthProfile(profile);
+      setProfileForm(
+        Object.fromEntries(
+          profileFields.map((field) => [field, profile[field] || ""]),
+        ),
+      );
+    } catch (loadError) {
+      setProfileError(
+        loadError.response?.data?.detail ||
+          "Your digital health profile could not be loaded.",
+      );
+    }
+  }, []);
+
   useEffect(() => {
     loadDocuments();
-  }, [loadDocuments]);
+    loadHealthProfile();
+  }, [loadDocuments, loadHealthProfile]);
 
   useEffect(
     () => () => {
@@ -151,6 +203,42 @@ const MedicalLocker = () => {
     setUploadOpen(false);
     setEditingDocument(null);
     setSelectedFile(null);
+  };
+
+  const openProfileForm = () => {
+    setProfileForm(
+      Object.fromEntries(
+        profileFields.map((field) => [
+          field,
+          healthProfile?.[field] || "",
+        ]),
+      ),
+    );
+    setProfileError("");
+    setProfileFormOpen(true);
+  };
+
+  const saveProfile = async (event) => {
+    event.preventDefault();
+    setProfileSaving(true);
+    setProfileError("");
+    try {
+      const updatedProfile = await healthProfileService.updateMyProfile({
+        ...profileForm,
+        date_of_birth: profileForm.date_of_birth || null,
+        blood_group: profileForm.blood_group || null,
+      });
+      setHealthProfile(updatedProfile);
+      setProfileFormOpen(false);
+      setNotice("Your digital health profile was updated.");
+    } catch (saveError) {
+      setProfileError(
+        saveError.response?.data?.detail ||
+          "Your health profile could not be saved.",
+      );
+    } finally {
+      setProfileSaving(false);
+    }
   };
 
   const submitForm = async (event) => {
@@ -298,6 +386,68 @@ const MedicalLocker = () => {
           Upload document
         </button>
       </header>
+
+      {profileError && (
+        <div
+          role="alert"
+          className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800"
+        >
+          {profileError}
+        </div>
+      )}
+      {healthProfile && (
+        <section className="grid gap-5 rounded-2xl border border-indigo-100 bg-white p-5 shadow-sm sm:grid-cols-[1fr_auto] sm:items-center sm:p-6">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 text-sm font-bold text-indigo-700">
+              <ShieldCheck className="h-4 w-4" />
+              Digital health identity
+            </div>
+            <h2 className="mt-2 text-xl font-black text-slate-950">
+              {healthProfile.full_name}
+            </h2>
+            <p className="mt-1 text-sm text-slate-500">{healthProfile.email}</p>
+            <div className="mt-4 flex flex-wrap items-center gap-2">
+              <span className="rounded-lg bg-indigo-50 px-3 py-2 font-mono text-sm font-bold tracking-wider text-indigo-800">
+                {healthProfile.health_id}
+              </span>
+              <button
+                type="button"
+                onClick={openProfileForm}
+                className="rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Edit health profile
+              </button>
+            </div>
+            <div className="mt-4 grid gap-2 text-sm text-slate-600 sm:grid-cols-2">
+              <p>
+                <span className="font-semibold text-slate-800">Blood group:</span>{" "}
+                {healthProfile.blood_group || "Not added"}
+              </p>
+              <p>
+                <span className="font-semibold text-slate-800">Phone:</span>{" "}
+                {healthProfile.phone || "Not added"}
+              </p>
+              <p className="sm:col-span-2">
+                <span className="font-semibold text-slate-800">Emergency contact:</span>{" "}
+                {healthProfile.emergency_contact_name || "Not added"}
+                {healthProfile.emergency_contact_phone
+                  ? ` · ${healthProfile.emergency_contact_phone}`
+                  : ""}
+              </p>
+              <p className="sm:col-span-2">
+                <span className="font-semibold text-slate-800">Allergies:</span>{" "}
+                {healthProfile.allergies || "None listed"}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-4 rounded-xl bg-slate-50 p-3 sm:flex-col sm:gap-2">
+            <HealthIdQr healthId={healthProfile.health_id} />
+            <p className="max-w-40 text-center text-[11px] leading-relaxed text-slate-500">
+              This QR contains your Health ID only. It does not share your records.
+            </p>
+          </div>
+        </section>
+      )}
 
       {error && (
         <div
@@ -732,6 +882,166 @@ const MedicalLocker = () => {
                     : editingDocument
                       ? "Save changes"
                       : "Upload document"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {profileFormOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/60 p-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="health-profile-title"
+            className="my-auto w-full max-w-3xl rounded-2xl bg-white shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 p-5 sm:px-6">
+              <div>
+                <h2 id="health-profile-title" className="text-lg font-black text-slate-900">
+                  Your health profile
+                </h2>
+                <p className="mt-1 text-xs text-slate-500">
+                  Only you can view and update these details.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setProfileFormOpen(false)}
+                aria-label="Close"
+                className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <form onSubmit={saveProfile} className="space-y-4 p-5 sm:px-6 sm:py-6">
+              {profileError && (
+                <div role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-800">
+                  {profileError}
+                </div>
+              )}
+              <div className="grid gap-4 sm:grid-cols-2">
+                <label className="block">
+                  <span className="mb-1.5 block text-sm font-semibold text-slate-700">Phone</span>
+                  <input
+                    maxLength={30}
+                    value={profileForm.phone}
+                    onChange={(event) =>
+                      setProfileForm((current) => ({ ...current, phone: event.target.value }))
+                    }
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm"
+                  />
+                </label>
+                <label className="block">
+                  <span className="mb-1.5 block text-sm font-semibold text-slate-700">Date of birth</span>
+                  <input
+                    type="date"
+                    value={profileForm.date_of_birth}
+                    onChange={(event) =>
+                      setProfileForm((current) => ({
+                        ...current,
+                        date_of_birth: event.target.value,
+                      }))
+                    }
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm"
+                  />
+                </label>
+                <label className="block">
+                  <span className="mb-1.5 block text-sm font-semibold text-slate-700">Gender</span>
+                  <input
+                    maxLength={40}
+                    value={profileForm.gender}
+                    onChange={(event) =>
+                      setProfileForm((current) => ({ ...current, gender: event.target.value }))
+                    }
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm"
+                  />
+                </label>
+                <label className="block">
+                  <span className="mb-1.5 block text-sm font-semibold text-slate-700">Blood group</span>
+                  <select
+                    value={profileForm.blood_group}
+                    onChange={(event) =>
+                      setProfileForm((current) => ({
+                        ...current,
+                        blood_group: event.target.value,
+                      }))
+                    }
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm"
+                  >
+                    <option value="">Not specified</option>
+                    {["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"].map((group) => (
+                      <option key={group}>{group}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="block">
+                  <span className="mb-1.5 block text-sm font-semibold text-slate-700">Emergency contact name</span>
+                  <input
+                    maxLength={200}
+                    value={profileForm.emergency_contact_name}
+                    onChange={(event) =>
+                      setProfileForm((current) => ({
+                        ...current,
+                        emergency_contact_name: event.target.value,
+                      }))
+                    }
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm"
+                  />
+                </label>
+                <label className="block">
+                  <span className="mb-1.5 block text-sm font-semibold text-slate-700">Emergency contact phone</span>
+                  <input
+                    maxLength={30}
+                    value={profileForm.emergency_contact_phone}
+                    onChange={(event) =>
+                      setProfileForm((current) => ({
+                        ...current,
+                        emergency_contact_phone: event.target.value,
+                      }))
+                    }
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm"
+                  />
+                </label>
+                {[
+                  ["allergies", "Allergies"],
+                  ["conditions", "Existing conditions"],
+                  ["medications", "Current medications"],
+                  ["medical_history", "Medical history"],
+                  ["family_history", "Family medical history"],
+                ].map(([field, label]) => (
+                  <label key={field} className="block sm:col-span-2">
+                    <span className="mb-1.5 block text-sm font-semibold text-slate-700">{label}</span>
+                    <textarea
+                      rows={2}
+                      maxLength={field === "medical_history" ? 10000 : 5000}
+                      value={profileForm[field]}
+                      onChange={(event) =>
+                        setProfileForm((current) => ({
+                          ...current,
+                          [field]: event.target.value,
+                        }))
+                      }
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm"
+                    />
+                  </label>
+                ))}
+              </div>
+              <div className="flex justify-end gap-3 border-t border-slate-100 pt-4">
+                <button
+                  type="button"
+                  onClick={() => setProfileFormOpen(false)}
+                  className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={profileSaving}
+                  className="rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-indigo-700 disabled:opacity-60"
+                >
+                  {profileSaving ? "Saving..." : "Save profile"}
                 </button>
               </div>
             </form>

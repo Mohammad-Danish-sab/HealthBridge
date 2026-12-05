@@ -8,8 +8,10 @@ from app.core.rate_limit import limiter
 from app.api.deps import create_access_token, get_current_user, hash_password, verify_password
 from app.db.session import get_db
 from app.models.user import User, UserRole
+from app.models.health_profile import HealthProfile
 from app.schemas.auth import LoginRequest, TokenResponse
 from app.schemas.user import UserCreate, UserResponse
+from app.services.health_profile import generate_health_id
 
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
@@ -40,6 +42,14 @@ async def register(
         role=user_in.role,
     )
     db.add(user)
+    await db.flush()
+    if user.role == UserRole.PATIENT:
+        db.add(
+            HealthProfile(
+                user_id=user.id,
+                health_id=generate_health_id(),
+            )
+        )
     await db.commit()
     await db.refresh(user)
     return user
