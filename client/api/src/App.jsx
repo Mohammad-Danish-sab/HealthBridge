@@ -25,6 +25,7 @@ import MedicalRecords from "./pages/MedicalRecords";
 import MedicalLocker from "./pages/MedicalLocker";
 import PharmacyCatalog from "./pages/PharmacyCatalog";
 import AIAssistant from "./pages/AIAssistant";
+import WhatsAppSettings from "./pages/WhatsAppSettings";
 
 // Doctor Pages
 import DoctorDashboard from "./pages/doctor/DoctorDashboard";
@@ -125,6 +126,7 @@ const AppFrame = () => {
                 />
                 <Route path="/pharmacy" element={<PharmacyCatalog />} />
                 <Route path="/ai-assistant" element={<AIAssistant />} />
+                <Route path="/whatsapp" element={<WhatsAppSettings />} />
                 <Route path="/support" element={<PatientComplaints />} />
               </Route>
 

@@ -22,3 +22,8 @@ from app.models.pharmacy import (
     AuditLog,
 )
 from app.models.communication import Conversation, ChatMessage, Notification
+from app.models.whatsapp import (
+    WhatsAppVerification,
+    WhatsAppPreference,
+    WhatsAppMessage,
+)

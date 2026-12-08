@@ -8,6 +8,7 @@ import {
   FolderHeart,
   LayoutDashboard,
   LifeBuoy,
+  MessageCircle,
   PackageOpen,
   Pill,
   ShieldCheck,
@@ -39,6 +40,7 @@ const navigationByRole = {
       label: "More",
       items: [
         ["AI health assistant", "/ai-assistant", Bot],
+        ["WhatsApp settings", "/whatsapp", MessageCircle],
         ["Help & support", "/support", LifeBuoy],
       ],
     },

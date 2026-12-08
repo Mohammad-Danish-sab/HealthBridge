@@ -34,6 +34,18 @@ class Settings(BaseSettings):
     AI_MODEL_NAME: str = "gpt-4o-mini"
     AI_MAX_TOKENS: int = 500
 
+    WHATSAPP_PHONE_NUMBER_ID: str | None = None
+    WHATSAPP_BUSINESS_ACCOUNT_ID: str | None = None
+    WHATSAPP_ACCESS_TOKEN: str | None = None
+    WHATSAPP_APP_SECRET: str | None = None
+    WHATSAPP_WEBHOOK_VERIFY_TOKEN: str | None = None
+    WHATSAPP_API_VERSION: str = "v22.0"
+    WHATSAPP_OTP_TEMPLATE_NAME: str = "healthbridge_otp"
+    WHATSAPP_OTP_TEMPLATE_LANGUAGE: str = "en"
+    WHATSAPP_OTP_EXPIRY_MINUTES: int = 10
+    WHATSAPP_OTP_RESEND_SECONDS: int = 60
+    WHATSAPP_OTP_MAX_ATTEMPTS: int = 5
+
     model_config = SettingsConfigDict(
         env_file=SERVER_ROOT / ".env",
         env_file_encoding="utf-8",

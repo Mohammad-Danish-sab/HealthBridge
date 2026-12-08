@@ -9,7 +9,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
-from app.api.v1 import auth, doctors, appointments, records, pharmacy, admin, communication, ai, complaints, medical_locker, health_profile
+from app.api.v1 import auth, doctors, appointments, records, pharmacy, admin, communication, ai, complaints, medical_locker, health_profile, whatsapp
 from app.db.session import engine, get_db
 from app.core.rate_limit import limiter
 
@@ -59,6 +59,7 @@ app.include_router(ai.router, prefix=settings.API_V1_STR)
 app.include_router(complaints.router, prefix=settings.API_V1_STR)
 app.include_router(medical_locker.router, prefix=settings.API_V1_STR)
 app.include_router(health_profile.router, prefix=settings.API_V1_STR)
+app.include_router(whatsapp.router, prefix=settings.API_V1_STR)
 
 @app.get("/health", tags=["Health"])
 async def health_check():
