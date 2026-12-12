@@ -45,6 +45,8 @@ class Settings(BaseSettings):
     WHATSAPP_OTP_EXPIRY_MINUTES: int = 10
     WHATSAPP_OTP_RESEND_SECONDS: int = 60
     WHATSAPP_OTP_MAX_ATTEMPTS: int = 5
+    WHATSAPP_APPOINTMENT_TEMPLATE_NAME: str = "healthbridge_appointment"
+    WHATSAPP_APPOINTMENT_STATUS_TEMPLATE_NAME: str = "healthbridge_appointment_status"
 
     model_config = SettingsConfigDict(
         env_file=SERVER_ROOT / ".env",

@@ -1,6 +1,48 @@
 import api from "./api";
 
+let lockerToken = null;
+
+export const setLockerToken = (token) => {
+  lockerToken = token;
+};
+
+export const clearLockerToken = () => {
+  lockerToken = null;
+};
+
+api.interceptors.request.use((config) => {
+  if (lockerToken && String(config.url || "").includes("/medical-locker")) {
+    config.headers["X-Locker-Token"] = lockerToken;
+  }
+  return config;
+});
+
 export const medicalLockerService = {
+  getPinStatus: async () => (await api.get("/medical-locker/pin/status")).data,
+  setupPin: async (pin, confirmPin) =>
+    (await api.post("/medical-locker/pin/setup", { pin, confirm_pin: confirmPin })).data,
+  verifyPin: async (pin) =>
+    (await api.post("/medical-locker/pin/verify", { pin })).data,
+  changePin: async (currentPin, newPin, confirmPin) =>
+    (await api.post("/medical-locker/pin/change", {
+      current_pin: currentPin,
+      new_pin: newPin,
+      confirm_pin: confirmPin,
+    })).data,
+  requestPinResetOtp: async () =>
+    (await api.post("/medical-locker/pin/reset/request-otp")).data,
+  resetPin: async (password, otp, newPin, confirmPin) =>
+    (await api.post("/medical-locker/pin/reset", {
+      password,
+      otp: otp || null,
+      new_pin: newPin,
+      confirm_pin: confirmPin,
+    })).data,
+  lock: async () => {
+    const response = await api.post("/medical-locker/lock");
+    clearLockerToken();
+    return response.data;
+  },
   getDocuments: async (params = {}) => {
     const response = await api.get("/medical-locker/documents", { params });
     return response.data;

@@ -10,6 +10,8 @@ from app.models.medical_record import (
     HealthDocument,
     MedicalDocumentShare,
     HealthDocumentEvent,
+    MedicalLockerPin,
+    MedicalLockerSession,
 )
 from app.models.pharmacy import (
     Medicine,

@@ -17,6 +17,8 @@ from app.schemas.appointment import (
 )
 from app.services.appointment_service import get_available_slots
 from app.services.notification_service import create_notification
+from app.services.whatsapp_service import send_appointment_whatsapp
+from app.core.config import settings
 from app.api.deps import get_current_user, RoleChecker
 
 router = APIRouter(prefix="/appointments", tags=["Appointments"])
@@ -128,6 +130,19 @@ async def book_appointment(
         f"{current_user.full_name} requested an appointment for {booking_in.appointment_date}.",
         "/doctor/appointments",
     )
+    await send_appointment_whatsapp(
+        db,
+        user_id=current_user.id,
+        template_name=settings.WHATSAPP_APPOINTMENT_TEMPLATE_NAME,
+        parameters=[
+            current_user.full_name,
+            str(appointment.id),
+            doctor.user.full_name,
+            doctor.specialization,
+            str(appointment.appointment_date),
+            appointment.start_time.strftime("%H:%M"),
+        ],
+    )
     return appointment
 
 @router.get("/my-appointments", response_model=List[AppointmentResponse])
@@ -201,5 +216,17 @@ async def update_appointment_status(
         "Appointment updated",
         f"Appointment #{updated_appointment.id} is now {updated_appointment.status.value.lower()}.",
         "/appointments" if current_user.role == UserRole.DOCTOR else "/doctor/appointments",
+    )
+    await send_appointment_whatsapp(
+        db,
+        user_id=updated_appointment.patient_id,
+        template_name=settings.WHATSAPP_APPOINTMENT_STATUS_TEMPLATE_NAME,
+        parameters=[
+            updated_appointment.patient.full_name,
+            str(updated_appointment.id),
+            updated_appointment.status.value,
+            str(updated_appointment.appointment_date),
+            updated_appointment.start_time.strftime("%H:%M"),
+        ],
     )
     return updated_appointment

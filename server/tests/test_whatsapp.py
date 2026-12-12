@@ -6,8 +6,14 @@ from sqlalchemy import select
 
 from app.api.deps import hash_password
 from app.core.config import settings
+from app.core.time import utc_now
 from app.models.user import User, UserRole
-from app.models.whatsapp import WhatsAppVerification
+from app.models.whatsapp import (
+    WhatsAppMessageStatus,
+    WhatsAppPreference,
+    WhatsAppVerification,
+)
+from app.services.whatsapp_service import send_appointment_whatsapp
 
 
 @pytest.mark.asyncio
@@ -111,3 +117,68 @@ async def test_whatsapp_webhook_requires_valid_signature(client):
         assert valid.json() == {"received": True}
     finally:
         settings.WHATSAPP_APP_SECRET = original_secret
+
+
+@pytest.mark.asyncio
+async def test_appointment_whatsapp_respects_verification_and_consent(
+    db_session,
+    monkeypatch,
+):
+    patient = User(
+        email="appointment-whatsapp@example.test",
+        hashed_password=hash_password("Password123!"),
+        full_name="Appointment Patient",
+        role=UserRole.PATIENT,
+    )
+    db_session.add(patient)
+    await db_session.commit()
+    await db_session.refresh(patient)
+
+    db_session.add_all(
+        [
+            WhatsAppVerification(
+                user_id=patient.id,
+                phone_e164="+15551234567",
+                verified_at=utc_now(),
+            ),
+            WhatsAppPreference(
+                user_id=patient.id,
+                appointment_notifications=True,
+            ),
+        ]
+    )
+    await db_session.commit()
+
+    async def fake_send_template(**kwargs):
+        return {"provider_message_id": "wamid.appointment", "payload": {}}
+
+    monkeypatch.setattr(
+        "app.services.whatsapp_service.send_template",
+        fake_send_template,
+    )
+
+    message = await send_appointment_whatsapp(
+        db_session,
+        user_id=patient.id,
+        template_name="healthbridge_appointment",
+        parameters=["Appointment Patient", "42", "Dr. Smith", "Cardiology", "2026-12-09", "10:00"],
+    )
+    assert message is not None
+    assert message.status == WhatsAppMessageStatus.SENT
+    assert message.provider_message_id == "wamid.appointment"
+
+    preference = await db_session.scalar(
+        select(WhatsAppPreference).where(
+            WhatsAppPreference.user_id == patient.id
+        )
+    )
+    preference.appointment_notifications = False
+    await db_session.commit()
+
+    blocked = await send_appointment_whatsapp(
+        db_session,
+        user_id=patient.id,
+        template_name="healthbridge_appointment",
+        parameters=["Appointment Patient", "43"],
+    )
+    assert blocked is None

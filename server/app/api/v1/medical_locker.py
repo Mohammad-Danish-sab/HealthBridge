@@ -10,10 +10,11 @@ from pathlib import Path
 from urllib.parse import quote
 
 from cryptography.fernet import Fernet, InvalidToken
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, Request, Response, UploadFile, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from jose import JWTError, jwt
 
 from app.api.deps import RoleChecker
 from app.core.config import settings
@@ -24,7 +25,13 @@ from app.models.medical_record import (
     HealthDocument,
     HealthDocumentEvent,
     MedicalDocumentShare,
+    MedicalLockerPin,
+    MedicalLockerSession,
 )
+from app.models.whatsapp import WhatsAppVerification
+from app.api.deps import verify_password
+from app.api.v1 import whatsapp as whatsapp_api
+from app.services.whatsapp_service import verify_otp
 from app.models.user import User, UserRole
 from app.schemas.health_document import (
     HealthDocumentResponse,
@@ -34,6 +41,10 @@ from app.schemas.health_document import (
     MedicalDocumentShareCreate,
     MedicalDocumentShareCreated,
     MedicalDocumentShareResponse,
+    MedicalLockerPinInput,
+    MedicalLockerPinSetup,
+    MedicalLockerPinChange,
+    MedicalLockerPinReset,
 )
 
 
@@ -184,6 +195,282 @@ async def _remove_unregistered_file(path: Path) -> None:
         logger.exception("Unable to remove an unregistered locker upload.")
 
 
+from argon2 import PasswordHasher
+from argon2.exceptions import VerifyMismatchError
+
+_pin_hasher = PasswordHasher()
+LOCKER_SESSION_MINUTES = 5
+PIN_LOCK_MINUTES = 15
+
+
+def _hash_pin(pin: str) -> str:
+    return _pin_hasher.hash(pin)
+
+
+def _verify_pin(pin: str, pin_hash: str) -> bool:
+    try:
+        return _pin_hasher.verify(pin_hash, pin)
+    except (VerifyMismatchError, ValueError):
+        return False
+
+
+def _locker_pin_error(detail: str = "PIN verification failed.") -> HTTPException:
+    return HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=detail)
+
+
+async def _require_locker_access(
+    x_locker_token: str | None = Header(default=None, alias="X-Locker-Token"),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(allow_patient),
+) -> User:
+    pin_record = await db.get(MedicalLockerPin, current_user.id)
+    # Preserve compatibility for accounts that have not entered the PIN setup
+    # flow yet. Once configured, every owner-facing locker call requires a session.
+    if pin_record is None:
+        return current_user
+    if not x_locker_token:
+        raise HTTPException(
+            status_code=status.HTTP_423_LOCKED,
+            detail="Medical locker is locked.",
+        )
+    try:
+        payload = jwt.decode(
+            x_locker_token,
+            settings.SECRET_KEY,
+            algorithms=["HS256"],
+        )
+        session_id = payload.get("locker_session")
+        subject = int(payload.get("sub"))
+        if payload.get("purpose") != "medical_locker" or subject != current_user.id:
+            raise JWTError("Invalid locker token")
+    except (JWTError, TypeError, ValueError):
+        raise HTTPException(
+            status_code=status.HTTP_423_LOCKED,
+            detail="Medical locker is locked.",
+        ) from None
+
+    session = await db.get(MedicalLockerSession, session_id)
+    now = utc_now()
+    if (
+        session is None
+        or session.patient_id != current_user.id
+        or _as_utc(session.expires_at) <= now
+        or _as_utc(session.last_activity_at) + timedelta(minutes=LOCKER_SESSION_MINUTES) <= now
+    ):
+        if session is not None:
+            await db.delete(session)
+            await db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_423_LOCKED,
+            detail="Medical locker session has expired.",
+        )
+    session.last_activity_at = now
+    await db.commit()
+    return current_user
+
+
+@router.get("/pin/status")
+async def get_locker_pin_status(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(allow_patient),
+):
+    pin_record = await db.get(MedicalLockerPin, current_user.id)
+    return {
+        "configured": pin_record is not None,
+        "locked": bool(
+            pin_record
+            and pin_record.locked_until
+            and _as_utc(pin_record.locked_until) > utc_now()
+        ),
+        "locked_until": pin_record.locked_until if pin_record else None,
+    }
+
+
+@router.post("/pin/setup")
+async def setup_locker_pin(
+    payload: MedicalLockerPinSetup,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(allow_patient),
+):
+    if payload.pin != payload.confirm_pin:
+        raise HTTPException(status_code=400, detail="PIN entries do not match.")
+    existing = await db.get(MedicalLockerPin, current_user.id)
+    if existing is not None:
+        raise HTTPException(status_code=409, detail="A locker PIN is already configured.")
+    db.add(MedicalLockerPin(patient_id=current_user.id, pin_hash=_hash_pin(payload.pin)))
+    await db.commit()
+    logger.warning("Security event: medical locker PIN configured for patient_id=%s", current_user.id)
+    return {"detail": "Medical locker PIN configured."}
+
+
+@router.post("/pin/verify")
+async def verify_locker_pin(
+    payload: MedicalLockerPinInput,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(allow_patient),
+):
+    pin_record = await db.get(MedicalLockerPin, current_user.id)
+    if pin_record is None:
+        raise HTTPException(status_code=400, detail="Set up your locker PIN first.")
+    now = utc_now()
+    if pin_record.locked_until and _as_utc(pin_record.locked_until) > now:
+        logger.warning("Security event: locker PIN verification blocked for patient_id=%s", current_user.id)
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="PIN verification is temporarily locked.",
+        )
+    if pin_record.failed_attempts:
+        await asyncio.sleep(min(8, 0.25 * (2 ** min(pin_record.failed_attempts - 1, 5))))
+    valid = _verify_pin(payload.pin, pin_record.pin_hash)
+    if not valid:
+        pin_record.failed_attempts += 1
+        if pin_record.failed_attempts >= 5:
+            pin_record.locked_until = now + timedelta(minutes=PIN_LOCK_MINUTES)
+            pin_record.failed_attempts = 0
+        await db.commit()
+        logger.warning("Security event: failed locker PIN verification for patient_id=%s", current_user.id)
+        raise _locker_pin_error("PIN verification failed.")
+
+    pin_record.failed_attempts = 0
+    pin_record.locked_until = None
+    session_id = str(uuid.uuid4())
+    expires = now + timedelta(minutes=LOCKER_SESSION_MINUTES)
+    db.add(
+        MedicalLockerSession(
+            id=session_id,
+            patient_id=current_user.id,
+            expires_at=expires,
+            last_activity_at=now,
+        )
+    )
+    await db.commit()
+    token = jwt.encode(
+        {
+            "sub": str(current_user.id),
+            "purpose": "medical_locker",
+            "locker_session": session_id,
+            "exp": expires,
+        },
+        settings.SECRET_KEY,
+        algorithm="HS256",
+    )
+    logger.warning("Security event: locker PIN verification succeeded for patient_id=%s", current_user.id)
+    return {
+        "locker_token": token,
+        "expires_at": expires,
+        "expires_in_seconds": LOCKER_SESSION_MINUTES * 60,
+    }
+
+
+@router.post("/pin/change")
+async def change_locker_pin(
+    payload: MedicalLockerPinChange,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(allow_patient),
+):
+    if payload.new_pin != payload.confirm_pin:
+        raise HTTPException(status_code=400, detail="New PIN entries do not match.")
+    pin_record = await db.get(MedicalLockerPin, current_user.id)
+    if pin_record is None:
+        raise HTTPException(status_code=400, detail="Set up your locker PIN first.")
+    if not _verify_pin(payload.current_pin, pin_record.pin_hash):
+        logger.warning("Security event: failed locker PIN change for patient_id=%s", current_user.id)
+        raise HTTPException(status_code=401, detail="Current PIN is incorrect.")
+    pin_record.pin_hash = _hash_pin(payload.new_pin)
+    pin_record.failed_attempts = 0
+    pin_record.locked_until = None
+    # Invalidates all currently unlocked locker sessions.
+    for session in (await db.execute(
+        select(MedicalLockerSession).where(MedicalLockerSession.patient_id == current_user.id)
+    )).scalars().all():
+        await db.delete(session)
+    await db.commit()
+    logger.warning("Security event: locker PIN changed for patient_id=%s", current_user.id)
+    return {"detail": "Medical locker PIN changed."}
+
+
+@router.post("/pin/reset/request-otp")
+async def request_locker_pin_reset_otp(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(allow_patient),
+):
+    verification = await db.scalar(
+        select(WhatsAppVerification).where(
+            WhatsAppVerification.user_id == current_user.id
+        )
+    )
+    if verification is None:
+        raise HTTPException(status_code=400, detail="A verified contact method is required.")
+    await whatsapp_api._send_verification(db, current_user, verification)
+    return {"detail": "Identity verification OTP sent."}
+
+
+@router.post("/pin/reset")
+async def reset_locker_pin(
+    payload: MedicalLockerPinReset,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(allow_patient),
+):
+    if payload.new_pin != payload.confirm_pin:
+        raise HTTPException(status_code=400, detail="New PIN entries do not match.")
+    if not verify_password(payload.password, current_user.hashed_password):
+        raise HTTPException(status_code=401, detail="Account re-authentication failed.")
+
+    verification = await db.scalar(
+        select(WhatsAppVerification).where(
+            WhatsAppVerification.user_id == current_user.id
+        )
+    )
+    verified = (
+        verification is not None
+        and verification.verified_at is not None
+        and _as_utc(verification.verified_at) >= utc_now() - timedelta(minutes=15)
+    )
+    if payload.otp and verification is not None and verification.otp_hash:
+        if not verify_otp(payload.otp, verification.otp_hash):
+            raise HTTPException(status_code=400, detail="Identity verification failed.")
+        verification.verified_at = utc_now()
+        verification.otp_hash = None
+        verified = True
+    if not verified:
+        raise HTTPException(status_code=403, detail="Verified identity is required for PIN reset.")
+
+    pin_record = await db.get(MedicalLockerPin, current_user.id)
+    if pin_record is None:
+        pin_record = MedicalLockerPin(patient_id=current_user.id, pin_hash=_hash_pin(payload.new_pin))
+        db.add(pin_record)
+    else:
+        pin_record.pin_hash = _hash_pin(payload.new_pin)
+        pin_record.failed_attempts = 0
+        pin_record.locked_until = None
+    for session in (await db.execute(
+        select(MedicalLockerSession).where(MedicalLockerSession.patient_id == current_user.id)
+    )).scalars().all():
+        await db.delete(session)
+    await db.commit()
+    logger.warning("Security event: locker PIN reset for patient_id=%s", current_user.id)
+    return {"detail": "Medical locker PIN reset."}
+
+
+@router.post("/lock")
+async def lock_locker(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(allow_patient),
+):
+    sessions = (
+        await db.execute(
+            select(MedicalLockerSession).where(
+                MedicalLockerSession.patient_id == current_user.id
+            )
+        )
+    ).scalars().all()
+    for session in sessions:
+        await db.delete(session)
+    await db.commit()
+    logger.warning("Security event: medical locker manually locked for patient_id=%s", current_user.id)
+    return {"detail": "Medical locker locked."}
+
+
 @router.post(
     "/documents",
     response_model=HealthDocumentResponse,
@@ -200,6 +487,7 @@ async def upload_document(
     document_date: date | None = Form(default=None),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(allow_patient),
+    locker_access: User = Depends(_require_locker_access),
 ):
     filename = _safe_filename(file.filename or "")
     content = await file.read(MAX_UPLOAD_BYTES + 1)
@@ -283,6 +571,7 @@ async def create_document_share(
     share_in: MedicalDocumentShareCreate,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(allow_patient),
+    locker_access: User = Depends(_require_locker_access),
 ):
     document = await db.scalar(
         select(HealthDocument).where(
@@ -327,6 +616,7 @@ async def list_document_shares(
     document_id: str,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(allow_patient),
+    locker_access: User = Depends(_require_locker_access),
 ):
     document = await db.scalar(
         select(HealthDocument.id).where(
@@ -356,6 +646,7 @@ async def revoke_document_share(
     share_id: str,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(allow_patient),
+    locker_access: User = Depends(_require_locker_access),
 ):
     share = await db.scalar(
         select(MedicalDocumentShare).where(
@@ -453,6 +744,7 @@ async def list_documents(
     uploaded_before: date | None = None,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(allow_patient),
+    locker_access: User = Depends(_require_locker_access),
 ):
     query = select(HealthDocument).where(HealthDocument.patient_id == current_user.id)
     if search:
@@ -478,6 +770,7 @@ async def list_document_activity(
     limit: int = Query(default=50, ge=1, le=100),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(allow_patient),
+    locker_access: User = Depends(_require_locker_access),
 ):
     result = await db.execute(
         select(HealthDocumentEvent)
@@ -494,6 +787,7 @@ async def update_document(
     document_in: HealthDocumentUpdate,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(allow_patient),
+    locker_access: User = Depends(_require_locker_access),
 ):
     document = await db.scalar(
         select(HealthDocument).where(
@@ -526,6 +820,7 @@ async def get_document_content(
     download: bool = False,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(allow_patient),
+    locker_access: User = Depends(_require_locker_access),
 ):
     document = await db.scalar(
         select(HealthDocument).where(
@@ -571,6 +866,7 @@ async def delete_document(
     document_id: str,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(allow_patient),
+    locker_access: User = Depends(_require_locker_access),
 ):
     document = await db.scalar(
         select(HealthDocument).where(

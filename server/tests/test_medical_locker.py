@@ -9,6 +9,59 @@ from app.models.user import User, UserRole
 
 
 @pytest.mark.asyncio
+async def test_locker_pin_setup_verification_and_session(client, db_session):
+    patient = User(
+        email="locker-pin@example.test",
+        hashed_password="unused",
+        full_name="PIN Patient",
+        role=UserRole.PATIENT,
+    )
+    db_session.add(patient)
+    await db_session.commit()
+    await db_session.refresh(patient)
+    headers = {"Authorization": f"Bearer {create_access_token(patient.id)}"}
+
+    status = await client.get("/api/v1/medical-locker/pin/status", headers=headers)
+    assert status.status_code == 200
+    assert status.json()["configured"] is False
+
+    setup = await client.post(
+        "/api/v1/medical-locker/pin/setup",
+        headers=headers,
+        json={"pin": "2468", "confirm_pin": "2468"},
+    )
+    assert setup.status_code == 200
+
+    wrong = await client.post(
+        "/api/v1/medical-locker/pin/verify",
+        headers=headers,
+        json={"pin": "0000"},
+    )
+    assert wrong.status_code == 401
+
+    verified = await client.post(
+        "/api/v1/medical-locker/pin/verify",
+        headers=headers,
+        json={"pin": "2468"},
+    )
+    assert verified.status_code == 200
+    locker_token = verified.json()["locker_token"]
+
+    locked_headers = {**headers, "X-Locker-Token": locker_token}
+    documents = await client.get(
+        "/api/v1/medical-locker/documents",
+        headers=locked_headers,
+    )
+    assert documents.status_code == 200
+
+    locked = await client.post(
+        "/api/v1/medical-locker/lock",
+        headers=headers,
+    )
+    assert locked.status_code == 200
+
+
+@pytest.mark.asyncio
 async def test_patient_can_manage_private_encrypted_locker_document(
     client, db_session, tmp_path, monkeypatch
 ):

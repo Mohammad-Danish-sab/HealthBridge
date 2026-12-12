@@ -6,6 +6,7 @@ alembic
 asyncpg
 python-jose[cryptography]
 passlib[bcrypt]
+argon2-cffi
 openai
 python-multipart
 aiosqlite

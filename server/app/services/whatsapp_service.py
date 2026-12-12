@@ -1,12 +1,22 @@
 import hashlib
 import hmac
+import json
 import secrets
 from datetime import timedelta
 
 import httpx
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.time import utc_now
+from app.models.whatsapp import (
+    WhatsAppMessage,
+    WhatsAppMessageDirection,
+    WhatsAppMessageStatus,
+    WhatsAppPreference,
+    WhatsAppVerification,
+)
 
 
 def generate_otp() -> str:
@@ -106,3 +116,58 @@ async def send_template(
         raise RuntimeError(message)
     message_id = body.get("messages", [{}])[0].get("id")
     return {"provider_message_id": message_id, "payload": payload}
+
+
+async def send_appointment_whatsapp(
+    db: AsyncSession,
+    *,
+    user_id: int,
+    template_name: str,
+    parameters: list[str],
+    consent_field: str = "appointment_notifications",
+) -> WhatsAppMessage | None:
+    verification = await db.scalar(
+        select(WhatsAppVerification).where(
+            WhatsAppVerification.user_id == user_id,
+            WhatsAppVerification.verified_at.is_not(None),
+        )
+    )
+    if verification is None:
+        return None
+
+    preference = await db.scalar(
+        select(WhatsAppPreference).where(
+            WhatsAppPreference.user_id == user_id
+        )
+    )
+    if preference is not None and not getattr(preference, consent_field, True):
+        return None
+
+    message = WhatsAppMessage(
+        user_id=user_id,
+        direction=WhatsAppMessageDirection.OUTBOUND,
+        status=WhatsAppMessageStatus.QUEUED,
+        recipient_phone=verification.phone_e164,
+        template_name=template_name,
+        message_type="template",
+        payload=json.dumps(parameters),
+    )
+    db.add(message)
+    await db.commit()
+    await db.refresh(message)
+
+    try:
+        result = await send_template(
+            recipient_phone=verification.phone_e164,
+            template_name=template_name,
+            language_code=settings.WHATSAPP_OTP_TEMPLATE_LANGUAGE,
+            parameters=parameters,
+        )
+        message.status = WhatsAppMessageStatus.SENT
+        message.provider_message_id = result["provider_message_id"]
+    except Exception as exc:
+        message.status = WhatsAppMessageStatus.FAILED
+        message.error = str(exc)[:2000]
+        message.next_retry_at = utc_now()
+    await db.commit()
+    return message

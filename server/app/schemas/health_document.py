@@ -65,3 +65,25 @@ class HealthDocumentEventResponse(BaseModel):
     event_type: str
     summary: str
     created_at: datetime
+
+
+class MedicalLockerPinInput(BaseModel):
+    pin: str = Field(pattern=r"^\d{4}$")
+
+
+class MedicalLockerPinSetup(BaseModel):
+    pin: str = Field(pattern=r"^\d{4}$")
+    confirm_pin: str = Field(pattern=r"^\d{4}$")
+
+
+class MedicalLockerPinChange(BaseModel):
+    current_pin: str = Field(pattern=r"^\d{4}$")
+    new_pin: str = Field(pattern=r"^\d{4}$")
+    confirm_pin: str = Field(pattern=r"^\d{4}$")
+
+
+class MedicalLockerPinReset(BaseModel):
+    password: str = Field(min_length=1, max_length=128)
+    new_pin: str = Field(pattern=r"^\d{4}$")
+    confirm_pin: str = Field(pattern=r"^\d{4}$")
+    otp: str | None = Field(default=None, pattern=r"^\d{6}$")

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+﻿import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   CalendarDays,
   Download,
@@ -19,7 +19,11 @@ import {
 } from "lucide-react";
 import { BrowserQRCodeSvgWriter } from "@zxing/browser";
 import { healthProfileService } from "../services/healthProfileService";
-import { medicalLockerService } from "../services/medicalLockerService";
+import {
+  clearLockerToken,
+  medicalLockerService,
+  setLockerToken,
+} from "../services/medicalLockerService";
 
 const categories = [
   "Lab report",
@@ -117,6 +121,16 @@ const MedicalLocker = () => {
   const [shareUrl, setShareUrl] = useState("");
   const [shareId, setShareId] = useState("");
   const [shareError, setShareError] = useState("");
+  const [pinStatusLoading, setPinStatusLoading] = useState(true);
+  const [pinConfigured, setPinConfigured] = useState(false);
+  const [lockerUnlocked, setLockerUnlocked] = useState(false);
+  const [pinMode, setPinMode] = useState("verify");
+  const [pin, setPin] = useState("");
+  const [confirmPin, setConfirmPin] = useState("");
+  const [currentPin, setCurrentPin] = useState("");
+  const [resetPassword, setResetPassword] = useState("");
+  const [resetOtp, setResetOtp] = useState("");
+  const [pinError, setPinError] = useState("");
 
   const loadDocuments = useCallback(async () => {
     setLoading(true);
@@ -164,10 +178,26 @@ const MedicalLocker = () => {
   }, []);
 
   useEffect(() => {
+    const loadPinStatus = async () => {
+      try {
+        const status = await medicalLockerService.getPinStatus();
+        setPinConfigured(status.configured);
+        setPinMode(status.configured ? "verify" : "setup");
+      } catch (statusError) {
+        setPinError(statusError.response?.data?.detail || "Locker status could not be loaded.");
+      } finally {
+        setPinStatusLoading(false);
+      }
+    };
+    loadPinStatus();
+  }, []);
+
+  useEffect(() => {
+    if (!lockerUnlocked) return;
     loadDocuments();
     loadActivity();
     loadHealthProfile();
-  }, [loadActivity, loadDocuments, loadHealthProfile]);
+  }, [lockerUnlocked, loadActivity, loadDocuments, loadHealthProfile]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -186,6 +216,74 @@ const MedicalLocker = () => {
     },
     [previewUrl],
   );
+
+  const handleLock = useCallback(async () => {
+    try {
+      await medicalLockerService.lock();
+    } finally {
+      clearLockerToken();
+      setLockerUnlocked(false);
+      setPin("");
+      setConfirmPin("");
+      setPinMode("verify");
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!lockerUnlocked) return undefined;
+    let timer;
+    const resetTimer = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => handleLock(), 5 * 60 * 1000);
+    };
+    ["mousedown", "keydown", "touchstart", "scroll"].forEach((eventName) =>
+      window.addEventListener(eventName, resetTimer, { passive: true }),
+    );
+    resetTimer();
+    return () => {
+      window.clearTimeout(timer);
+      ["mousedown", "keydown", "touchstart", "scroll"].forEach((eventName) =>
+        window.removeEventListener(eventName, resetTimer),
+      );
+    };
+  }, [lockerUnlocked, handleLock]);
+
+  const submitPin = async (event) => {
+    event.preventDefault();
+    setPinError("");
+    try {
+      if (pinMode === "setup") {
+        await medicalLockerService.setupPin(pin, confirmPin);
+        setPinConfigured(true);
+        setPinMode("verify");
+        setPin("");
+        setConfirmPin("");
+        setNotice("Locker PIN configured. Verify it to unlock.");
+      } else if (pinMode === "verify") {
+        const result = await medicalLockerService.verifyPin(pin);
+        setLockerToken(result.locker_token);
+        setPin("");
+        setLockerUnlocked(true);
+      } else if (pinMode === "change") {
+        await medicalLockerService.changePin(currentPin, pin, confirmPin);
+        setPinMode("verify");
+        setPin("");
+        setConfirmPin("");
+        setCurrentPin("");
+        setNotice("Locker PIN changed.");
+      } else if (pinMode === "reset") {
+        await medicalLockerService.resetPin(resetPassword, resetOtp, pin, confirmPin);
+        setPinMode("verify");
+        setPin("");
+        setConfirmPin("");
+        setResetPassword("");
+        setResetOtp("");
+        setNotice("Locker PIN reset.");
+      }
+    } catch (submitError) {
+      setPinError(submitError.response?.data?.detail || "PIN verification failed.");
+    }
+  };
 
   const folders = useMemo(
     () =>
@@ -494,6 +592,69 @@ const MedicalLocker = () => {
   };
 
   return (
+    pinStatusLoading ? (
+      <section className="mx-auto max-w-7xl px-4 py-16 text-center text-slate-500">
+        Loading locker security...
+      </section>
+    ) : !lockerUnlocked ? (
+      <section className="mx-auto flex min-h-[70vh] max-w-md items-center px-4 py-10">
+        <form onSubmit={submitPin} className="w-full rounded-3xl border border-slate-200 bg-white p-8 shadow-xl">
+          <div className="mb-6 flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-100 text-indigo-700">
+            <ShieldCheck className="h-6 w-6" />
+          </div>
+          <h1 className="text-2xl font-black text-slate-900">
+            {pinMode === "setup" ? "Set up your locker PIN" : pinMode === "change" ? "Change locker PIN" : pinMode === "reset" ? "Reset locker PIN" : "Unlock Medical Locker"}
+          </h1>
+          <p className="mt-2 text-sm text-slate-500">
+            Enter exactly 4 digits. This PIN is never stored in plain text.
+          </p>
+          {pinMode === "change" && (
+            <input type="password" inputMode="numeric" maxLength={4} value={currentPin} onChange={(event) => setCurrentPin(event.target.value.replace(/\D/g, "").slice(0, 4))} className="mt-5 w-full rounded-xl border border-slate-300 px-4 py-3 text-center" placeholder="Current 4-digit PIN" required />
+          )}
+          {pinMode === "reset" && (
+            <>
+              <input type="password" value={resetPassword} onChange={(event) => setResetPassword(event.target.value)} className="mt-5 w-full rounded-xl border border-slate-300 px-4 py-3" placeholder="Account password" required />
+              <input inputMode="numeric" maxLength={6} value={resetOtp} onChange={(event) => setResetOtp(event.target.value.replace(/\D/g, "").slice(0, 6))} className="mt-3 w-full rounded-xl border border-slate-300 px-4 py-3" placeholder="Verified identity OTP (optional)" />
+            </>
+          )}
+          {pinError && <div role="alert" className="mt-4 rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{pinError}</div>}
+          <input
+            type="password"
+            inputMode="numeric"
+            autoComplete="new-password"
+            pattern="[0-9]{4}"
+            maxLength={4}
+            value={pin}
+            onChange={(event) => setPin(event.target.value.replace(/\D/g, "").slice(0, 4))}
+            className="mt-5 w-full rounded-xl border border-slate-300 px-4 py-3 text-center text-2xl font-bold tracking-[0.4em]"
+            placeholder="••••"
+            required
+          />
+          {(pinMode === "setup" || pinMode === "change" || pinMode === "reset") && (
+            <input
+              type="password"
+              inputMode="numeric"
+              pattern="[0-9]{4}"
+              maxLength={4}
+              value={confirmPin}
+              onChange={(event) => setConfirmPin(event.target.value.replace(/\D/g, "").slice(0, 4))}
+              className="mt-3 w-full rounded-xl border border-slate-300 px-4 py-3 text-center text-2xl font-bold tracking-[0.4em]"
+              placeholder="Confirm"
+              required
+            />
+          )}
+          {pinConfigured && pinMode === "verify" && (
+            <div className="mt-4 flex justify-between text-sm">
+              <button type="button" onClick={() => setPinMode("change")} className="font-semibold text-indigo-700">Change PIN</button>
+              <button type="button" onClick={async () => { try { await medicalLockerService.requestPinResetOtp(); setPinMode("reset"); } catch (error) { setPinError(error.response?.data?.detail || "Could not request PIN reset verification."); } }} className="font-semibold text-slate-600">Reset PIN</button>
+            </div>
+          )}
+          <button type="submit" className="mt-5 w-full rounded-xl bg-indigo-700 px-4 py-3 font-bold text-white">
+            {pinMode === "setup" ? "Set PIN" : pinMode === "change" ? "Change PIN" : pinMode === "reset" ? "Reset PIN" : "Unlock locker"}
+          </button>
+        </form>
+      </section>
+    ) :
     <section className="mx-auto max-w-7xl space-y-7 px-4 py-8 sm:px-6 lg:px-8">
       <header className="flex flex-col justify-between gap-5 rounded-3xl bg-gradient-to-br from-slate-950 via-indigo-950 to-indigo-800 p-7 text-white shadow-xl sm:flex-row sm:items-center sm:p-9">
         <div>
@@ -509,14 +670,23 @@ const MedicalLocker = () => {
             together. Your files are private and encrypted at rest.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={openUpload}
-          className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-white px-5 py-3 text-sm font-bold text-indigo-800 shadow transition hover:bg-indigo-50"
-        >
-          <Upload className="h-4 w-4" />
-          Upload document
-        </button>
+        <div className="flex shrink-0 flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={openUpload}
+            className="inline-flex items-center justify-center gap-2 rounded-xl bg-white px-5 py-3 text-sm font-bold text-indigo-800 shadow transition hover:bg-indigo-50"
+          >
+            <Upload className="h-4 w-4" />
+            Upload document
+          </button>
+          <button
+            type="button"
+            onClick={handleLock}
+            className="rounded-xl border border-white/20 bg-white/10 px-4 py-3 text-sm font-bold text-white hover:bg-white/15"
+          >
+            Lock locker
+          </button>
+        </div>
       </header>
 
       {profileError && (

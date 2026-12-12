@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from "react";
 import api from "../services/api";
+import { clearLockerToken } from "../services/medicalLockerService";
 
 const AuthContext = createContext(null);
 
@@ -52,6 +53,7 @@ export const AuthProvider = ({ children }) => {
   };
 
   const logout = () => {
+    clearLockerToken();
     localStorage.removeItem("hb_access_token");
     localStorage.removeItem("hb_user_role");
     setUser(null);

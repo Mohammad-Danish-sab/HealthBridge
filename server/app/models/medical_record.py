@@ -126,3 +126,38 @@ class HealthDocumentEvent(Base):
     created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
 
     patient = relationship("User", foreign_keys=[patient_id])
+
+
+class MedicalLockerPin(Base):
+    __tablename__ = "medical_locker_pins"
+
+    patient_id = Column(
+        Integer,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        primary_key=True,
+        index=True,
+    )
+    pin_hash = Column(String(255), nullable=False)
+    failed_attempts = Column(Integer, nullable=False, default=0)
+    locked_until = Column(DateTime(timezone=True), nullable=True)
+    updated_at = Column(
+        DateTime(timezone=True),
+        default=utc_now,
+        onupdate=utc_now,
+        nullable=False,
+    )
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class MedicalLockerSession(Base):
+    __tablename__ = "medical_locker_sessions"
+
+    id = Column(String(36), primary_key=True, index=True)
+    patient_id = Column(
+        Integer,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    last_activity_at = Column(DateTime(timezone=True), nullable=False)
