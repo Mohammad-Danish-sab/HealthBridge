@@ -1,4 +1,5 @@
 from typing import Annotated
+import json
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import or_, select
@@ -63,7 +64,13 @@ async def login(
 ) -> TokenResponse:
     content_type = request.headers.get("content-type", "")
     if "application/json" in content_type:
-        payload = await request.json()
+        try:
+            payload = await request.json()
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="A valid JSON login request is required.",
+            )
         credentials = LoginRequest(
             identifier=(
                 payload.get("identifier")

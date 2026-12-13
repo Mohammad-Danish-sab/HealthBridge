@@ -71,5 +71,12 @@ async def test_login_supports_all_roles_and_admin_username(db_session):
             )
             assert legacy_email.status_code == 200
             assert legacy_email.json()["user"]["username"] == "hb.admin"
+
+            malformed = await client.post(
+                "/api/v1/auth/login",
+                content="{invalid",
+                headers={"Content-Type": "application/json"},
+            )
+            assert malformed.status_code == 400
     finally:
         app.dependency_overrides.pop(get_db, None)
