@@ -4,6 +4,7 @@ from httpx import AsyncClient, ASGITransport
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sessionmaker
 
 from app.main import app
+from app.core.rate_limit import limiter
 from app.db.session import get_db
 from app.db.base import Base
 
@@ -23,6 +24,7 @@ async def db_session():
 
 @pytest_asyncio.fixture(scope="function")
 async def client(db_session):
+    limiter.reset()
     async def override_get_db():
         yield db_session
 
@@ -30,4 +32,5 @@ async def client(db_session):
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as ac:
         yield ac
+    limiter.reset()
     app.dependency_overrides.clear()
