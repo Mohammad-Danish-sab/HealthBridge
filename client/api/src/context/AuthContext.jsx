@@ -14,12 +14,25 @@ export const AuthProvider = ({ children }) => {
       const token = localStorage.getItem("hb_access_token");
       if (token) {
         try {
+          const cachedUser = JSON.parse(
+            localStorage.getItem("hb_user") || "null",
+          );
+          if (cachedUser) {
+            setUser(cachedUser);
+            setLoading(false);
+          }
+        } catch {
+          localStorage.removeItem("hb_user");
+        }
+        try {
           const response = await api.get("/auth/me");
           setUser(response.data);
+          localStorage.setItem("hb_user", JSON.stringify(response.data));
         } catch (error) {
           if ([401, 403].includes(error.response?.status)) {
             localStorage.removeItem("hb_access_token");
             localStorage.removeItem("hb_user_role");
+            localStorage.removeItem("hb_user");
           } else {
             setAuthError(
               "We couldn't verify your saved sign-in. Check your connection and sign in again.",
@@ -43,6 +56,7 @@ export const AuthProvider = ({ children }) => {
     const { access_token, user } = response.data;
     localStorage.setItem("hb_access_token", access_token);
     localStorage.setItem("hb_user_role", user.role);
+    localStorage.setItem("hb_user", JSON.stringify(user));
     setAuthError("");
     setUser(user);
     return user;
@@ -56,6 +70,7 @@ export const AuthProvider = ({ children }) => {
     clearLockerToken();
     localStorage.removeItem("hb_access_token");
     localStorage.removeItem("hb_user_role");
+    localStorage.removeItem("hb_user");
     setUser(null);
     setAuthError("");
   };

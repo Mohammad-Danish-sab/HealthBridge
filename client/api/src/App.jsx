@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from "react";
+import React, { Suspense, lazy, useCallback, useState } from "react";
 import {
   BrowserRouter as Router,
   Routes,
@@ -11,38 +11,42 @@ import { Navbar } from "./components/Navbar";
 import { Sidebar } from "./components/Sidebar";
 import "./App.css";
 
-// Auth & Shared Pages
-import Login from "./pages/Login";
-import Register from "./pages/Register";
-import Notifications from "./pages/Notifications";
-import SharedDocument from "./pages/SharedDocument";
+// Route-level splitting keeps the login and public shell fast instead of
+// downloading every patient, doctor, admin, charting, and scanner module.
+const Login = lazy(() => import("./pages/Login"));
+const Register = lazy(() => import("./pages/Register"));
+const Notifications = lazy(() => import("./pages/Notifications"));
+const SharedDocument = lazy(() => import("./pages/SharedDocument"));
 
-// Patient Pages
-import PatientDashboard from "./pages/PatientDashboard";
-import PatientAppointments from "./pages/PatientAppointments";
-import DoctorSearch from "./pages/DoctorSearch";
-import MedicalRecords from "./pages/MedicalRecords";
-import MedicalLocker from "./pages/MedicalLocker";
-import PharmacyCatalog from "./pages/PharmacyCatalog";
-import AIAssistant from "./pages/AIAssistant";
-import WhatsAppSettings from "./pages/WhatsAppSettings";
+const PatientDashboard = lazy(() => import("./pages/PatientDashboard"));
+const PatientAppointments = lazy(() => import("./pages/PatientAppointments"));
+const DoctorSearch = lazy(() => import("./pages/DoctorSearch"));
+const MedicalRecords = lazy(() => import("./pages/MedicalRecords"));
+const MedicalLocker = lazy(() => import("./pages/MedicalLocker"));
+const PharmacyCatalog = lazy(() => import("./pages/PharmacyCatalog"));
+const AIAssistant = lazy(() => import("./pages/AIAssistant"));
+const WhatsAppSettings = lazy(() => import("./pages/WhatsAppSettings"));
 
-// Doctor Pages
-import DoctorDashboard from "./pages/doctor/DoctorDashboard";
-import DoctorAppointments from "./pages/doctor/DoctorAppointments";
-import DoctorPatients from "./pages/doctor/DoctorPatients";
-import DoctorPatientDetail from "./pages/doctor/DoctorPatientDetail";
-import PrescriptionWriter from "./pages/doctor/PrescriptionWriter";
-import AvailabilityManager from "./pages/doctor/AvailabilityManager";
+const DoctorDashboard = lazy(() => import("./pages/doctor/DoctorDashboard"));
+const DoctorAppointments = lazy(() => import("./pages/doctor/DoctorAppointments"));
+const DoctorPatients = lazy(() => import("./pages/doctor/DoctorPatients"));
+const DoctorPatientDetail = lazy(() => import("./pages/doctor/DoctorPatientDetail"));
+const PrescriptionWriter = lazy(() => import("./pages/doctor/PrescriptionWriter"));
+const AvailabilityManager = lazy(() => import("./pages/doctor/AvailabilityManager"));
 
-// Admin Pages
-import AdminDashboard from "./pages/admin/AdminDashboard";
-import AdminUsers from "./pages/admin/AdminUsers";
-import AdminPharmacy from "./pages/admin/AdminPharmacy";
-import AdminDoctors from "./pages/admin/AdminDoctors";
-import AdminAuditLogs from "./pages/admin/AdminAuditLogs";
-import AdminComplaints from "./pages/admin/AdminComplaints";
-import PatientComplaints from "./pages/PatientComplaints";
+const AdminDashboard = lazy(() => import("./pages/admin/AdminDashboard"));
+const AdminUsers = lazy(() => import("./pages/admin/AdminUsers"));
+const AdminPharmacy = lazy(() => import("./pages/admin/AdminPharmacy"));
+const AdminDoctors = lazy(() => import("./pages/admin/AdminDoctors"));
+const AdminAuditLogs = lazy(() => import("./pages/admin/AdminAuditLogs"));
+const AdminComplaints = lazy(() => import("./pages/admin/AdminComplaints"));
+const PatientComplaints = lazy(() => import("./pages/PatientComplaints"));
+
+const RouteLoading = () => (
+  <div className="flex min-h-[40vh] items-center justify-center">
+    <div className="h-10 w-10 animate-spin rounded-full border-b-2 border-indigo-600" />
+  </div>
+);
 
 const RootRedirect = () => {
   const { user, loading } = useAuth();
@@ -76,6 +80,7 @@ const AppFrame = () => {
           />
         )}
         <main className="min-w-0 flex-1 page-enter">
+          <Suspense fallback={<RouteLoading />}>
           <Routes>
               {/* Public Routes */}
               <Route path="/" element={<RootRedirect />} />
@@ -171,6 +176,7 @@ const AppFrame = () => {
 
               <Route path="*" element={<RootRedirect />} />
           </Routes>
+          </Suspense>
         </main>
       </div>
     </div>

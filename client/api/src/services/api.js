@@ -6,6 +6,7 @@ const API_BASE_URL =
 const api = axios.create({
   baseURL: API_BASE_URL,
   headers: { "Content-Type": "application/json" },
+  timeout: 15000,
 });
 
 api.interceptors.request.use(
@@ -25,6 +26,7 @@ api.interceptors.response.use(
     if (error.response && error.response.status === 401) {
       localStorage.removeItem("hb_access_token");
       localStorage.removeItem("hb_user_role");
+      localStorage.removeItem("hb_user");
       const isLoginRequest = String(error.config?.url || "").includes(
         "/auth/login",
       );
