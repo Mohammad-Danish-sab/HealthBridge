@@ -47,38 +47,38 @@ const DoctorDashboard = () => {
   const uniquePatients = [...new Set(appointments.map((a) => a.patient_id))];
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
+    <div className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:space-y-8 sm:px-6 sm:py-8 lg:px-8">
       {/* Welcome Banner */}
-      <div className="bg-gradient-to-r from-emerald-600 to-teal-600 rounded-2xl p-8 text-white shadow-lg flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-        <div>
-          <h1 className="text-3xl font-black">Dr. {user.full_name}'s Portal</h1>
-          <p className="text-emerald-100 mt-1">
+      <div className="flex flex-col gap-5 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 p-5 text-white shadow-lg sm:p-8 md:flex-row md:items-center md:justify-between">
+        <div className="min-w-0">
+          <h1 className="text-2xl font-black leading-tight sm:text-3xl">Dr. {user.full_name}'s Portal</h1>
+          <p className="mt-2 max-w-2xl text-sm leading-6 text-emerald-100 sm:text-base">
             Manage your schedule, consult patients, and issue digital
             prescriptions securely.
           </p>
         </div>
         <Link
           to="/doctor/availability"
-          className="bg-white text-emerald-600 font-bold px-6 py-3 rounded-xl shadow hover:bg-emerald-50 transition flex items-center gap-2"
+          className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-white px-5 py-3 text-sm font-bold text-emerald-600 shadow transition hover:bg-emerald-50 md:w-auto md:shrink-0"
         >
           <Clock className="h-5 w-5" /> Manage Availability
         </Link>
       </div>
 
       {/* Metrics Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 flex items-center justify-between">
-          <div>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-6 lg:grid-cols-3">
+        <div className="flex items-center justify-between gap-4 rounded-2xl border border-gray-100 bg-white p-5 shadow-sm sm:p-6">
+          <div className="min-w-0">
             <p className="text-sm font-medium text-gray-500">Today's Visits</p>
             <h3 className="text-2xl font-bold text-gray-900 mt-1">
               {todaysAppointments.length}
             </h3>
           </div>
-          <Calendar className="h-10 w-10 text-emerald-500 p-2 bg-emerald-50 rounded-xl" />
+          <Calendar className="h-10 w-10 shrink-0 text-emerald-500 p-2 bg-emerald-50 rounded-xl" />
         </div>
 
-        <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 flex items-center justify-between">
-          <div>
+        <div className="flex items-center justify-between gap-4 rounded-2xl border border-gray-100 bg-white p-5 shadow-sm sm:p-6">
+          <div className="min-w-0">
             <p className="text-sm font-medium text-gray-500">
               Pending Requests
             </p>
@@ -86,29 +86,29 @@ const DoctorDashboard = () => {
               {pendingAppointments.length}
             </h3>
           </div>
-          <Clock className="h-10 w-10 text-yellow-500 p-2 bg-yellow-50 rounded-xl" />
+          <Clock className="h-10 w-10 shrink-0 text-yellow-500 p-2 bg-yellow-50 rounded-xl" />
         </div>
 
-        <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 flex items-center justify-between">
-          <div>
+        <div className="flex items-center justify-between gap-4 rounded-2xl border border-gray-100 bg-white p-5 shadow-sm sm:p-6 sm:col-span-2 lg:col-span-1">
+          <div className="min-w-0">
             <p className="text-sm font-medium text-gray-500">Total Patients</p>
             <h3 className="text-2xl font-bold text-gray-900 mt-1">
               {uniquePatients.length}
             </h3>
           </div>
-          <Users className="h-10 w-10 text-indigo-500 p-2 bg-indigo-50 rounded-xl" />
+          <Users className="h-10 w-10 shrink-0 text-indigo-500 p-2 bg-indigo-50 rounded-xl" />
         </div>
       </div>
 
       {/* Recent Appointments & Actions */}
-      <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 space-y-4">
-        <div className="flex justify-between items-center">
-          <h3 className="font-bold text-gray-900">
+      <div className="space-y-4 rounded-2xl border border-gray-100 bg-white p-5 shadow-sm sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h3 className="min-w-0 font-bold text-gray-900">
             Pending & Upcoming Consultation Requests
           </h3>
           <Link
             to="/doctor/appointments"
-            className="text-xs font-semibold text-indigo-600 hover:underline flex items-center gap-1"
+            className="flex shrink-0 items-center gap-1 text-xs font-semibold text-indigo-600 hover:underline"
           >
             View All <ArrowRight className="h-3 w-3" />
           </Link>
@@ -122,9 +122,9 @@ const DoctorDashboard = () => {
             {pendingAppointments.map((appt) => (
               <div
                 key={appt.id}
-                className="p-4 bg-gray-50 rounded-xl flex items-center justify-between"
+                className="flex flex-col gap-4 rounded-xl bg-gray-50 p-4 sm:flex-row sm:items-center sm:justify-between"
               >
-                <div>
+                <div className="min-w-0">
                   <div className="font-semibold text-gray-900">
                     {appt.patient.full_name}
                   </div>
@@ -139,7 +139,7 @@ const DoctorDashboard = () => {
                 </div>
                 <Link
                   to="/doctor/appointments"
-                  className="bg-emerald-600 text-white text-xs font-semibold px-4 py-2 rounded-lg hover:bg-emerald-700 transition"
+                  className="inline-flex w-full items-center justify-center rounded-lg bg-emerald-600 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-emerald-700 sm:w-auto"
                 >
                   Review Request
                 </Link>

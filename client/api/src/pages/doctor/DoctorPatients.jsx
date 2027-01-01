@@ -49,18 +49,18 @@ const DoctorPatients = () => {
   );
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-        <div className="flex items-center gap-3">
-          <Users className="h-8 w-8 text-emerald-600" />
-          <h1 className="text-3xl font-black text-gray-900">
+    <div className="mx-auto max-w-7xl space-y-5 px-4 py-6 sm:space-y-6 sm:px-6 sm:py-8 lg:px-8">
+      <div className="flex flex-col items-start justify-between gap-4 md:flex-row md:items-center">
+        <div className="flex min-w-0 items-center gap-3">
+          <Users className="h-8 w-8 shrink-0 text-emerald-600" />
+          <h1 className="text-2xl font-black text-gray-900 sm:text-3xl">
             Authorized Patients
           </h1>
         </div>
 
         {/* Search Bar */}
-        <div className="relative w-full md:w-80">
-          <Search className="absolute left-3 top-3 text-gray-400 h-5 w-5" />
+        <div className="relative w-full sm:w-80">
+          <Search className="absolute left-3 top-3 h-5 w-5 text-gray-400" />
           <input
             type="text"
             placeholder="Search patient name or email..."
@@ -80,11 +80,11 @@ const DoctorPatients = () => {
           No patients found matching your search.
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 gap-4 sm:gap-6 md:grid-cols-2 lg:grid-cols-3">
           {filteredPatients.map((patient) => (
             <div
               key={patient.id}
-              className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 space-y-4 hover:shadow-md transition"
+              className="space-y-4 rounded-2xl border border-gray-100 bg-white p-5 shadow-sm transition hover:shadow-md sm:p-6"
             >
               <div className="flex justify-between items-start">
                 <div>

@@ -63,8 +63,8 @@ const DoctorAppointments = () => {
   };
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
-      <h1 className="text-3xl font-black text-gray-900">
+    <div className="mx-auto max-w-7xl space-y-5 px-4 py-6 sm:space-y-6 sm:px-6 sm:py-8 lg:px-8">
+      <h1 className="text-2xl font-black text-gray-900 sm:text-3xl">
         Appointment Management
       </h1>
 
@@ -110,11 +110,11 @@ const DoctorAppointments = () => {
           {appointments.map((appt) => (
             <div
               key={appt.id}
-              className="bg-white p-6 rounded-2xl shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4"
+              className="flex flex-col justify-between gap-4 rounded-2xl bg-white p-5 shadow-sm sm:p-6 md:flex-row md:items-center"
             >
-              <div className="space-y-1">
-                <div className="flex items-center gap-3">
-                  <h3 className="font-bold text-gray-900 text-lg">
+              <div className="min-w-0 space-y-2">
+                <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+                  <h3 className="font-bold text-gray-900 text-lg break-words">
                     {appt.patient.full_name}
                   </h3>
                   <span
@@ -131,7 +131,7 @@ const DoctorAppointments = () => {
                     {appt.status}
                   </span>
                 </div>
-                <div className="flex items-center gap-4 text-sm text-gray-500">
+                <div className="flex flex-col gap-2 text-sm text-gray-500 sm:flex-row sm:flex-wrap sm:items-center sm:gap-4">
                   <span className="flex items-center gap-1">
                     <Calendar className="h-4 w-4" /> {appt.appointment_date}
                   </span>
@@ -147,7 +147,7 @@ const DoctorAppointments = () => {
                 )}
               </div>
 
-              <div className="flex items-center gap-3">
+              <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:gap-3">
                 {updatingId === appt.id && (
                   <span className="text-sm font-medium text-slate-500">
                     Updating...
@@ -158,14 +158,14 @@ const DoctorAppointments = () => {
                     <button
                       onClick={() => handleStatusUpdate(appt.id, "CONFIRMED")}
                       disabled={updatingId !== null}
-                      className="bg-emerald-600 text-white font-semibold px-4 py-2 rounded-xl text-sm hover:bg-emerald-700 transition"
+                      className="w-full rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-700 sm:w-auto"
                     >
                       Accept
                     </button>
                     <button
                       onClick={() => handleStatusUpdate(appt.id, "CANCELLED")}
                       disabled={updatingId !== null}
-                      className="bg-red-50 text-red-600 font-semibold px-4 py-2 rounded-xl text-sm hover:bg-red-100 transition disabled:cursor-not-allowed disabled:opacity-60"
+                      className="w-full rounded-xl bg-red-50 px-4 py-2.5 text-sm font-semibold text-red-600 transition hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
                     >
                       Reject
                     </button>
@@ -174,7 +174,7 @@ const DoctorAppointments = () => {
                 {appt.status === "CONFIRMED" && (
                   <Link
                     to={`/doctor/prescribe/${appt.id}`}
-                    className="bg-indigo-600 text-white font-semibold px-4 py-2 rounded-xl text-sm hover:bg-indigo-700 transition flex items-center gap-1.5"
+                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-700 sm:w-auto"
                   >
                     <FileText className="h-4 w-4" /> Issue Prescription
                   </Link>
@@ -183,7 +183,7 @@ const DoctorAppointments = () => {
                   <button
                     onClick={() => handleStatusUpdate(appt.id, "COMPLETED")}
                     disabled={updatingId !== null}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 px-4 py-2 text-sm font-semibold text-emerald-700 transition hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-60"
+                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-200 px-4 py-2.5 text-sm font-semibold text-emerald-700 transition hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
                   >
                     <CheckCircle2 className="h-4 w-4" />
                     Mark complete
